@@ -1,6 +1,6 @@
-# Rolly Meadow
+# Boo's Jumping Game
 
-A 2D side-scrolling web game. Tilly Button, a patchwork toy kitten in yellow rain boots, runs through a meadow full of trees, bushes and rainbows. Jump over the eggs, beach balls, tires, yarn balls and watermelons that roll at her. Clear as many as you can.
+A 2D side-scrolling web game. Boo, a patchwork toy kitten in yellow rain boots, runs through a meadow full of trees, bushes and rainbows. Jump over the eggs, beach balls, tires, yarn balls and watermelons that roll at her. Clear as many as you can.
 
 ## Controls
 
@@ -30,7 +30,7 @@ npm run build      # typecheck + production build into dist/
 ## Where things live
 
 - `src/game/run.ts`: the rules (jumping, objects, bumps, score), with no drawing, so they are tested.
-- `src/art/`: Tilly, the rolling objects and the meadow, all drawn in code.
+- `src/art/`: Boo, the rolling objects and the meadow, all drawn in code. The scenery (`meadow.ts`) is painted once when the game opens, then slid past.
 - `src/main.ts`: the loop, controls and screens. `src/audio/sfx.ts`: sounds made in the browser.
 - `public/`: icons (`npm run icons` re-renders the PNGs), web-app manifest and offline support.
 

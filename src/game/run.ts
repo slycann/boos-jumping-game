@@ -5,7 +5,7 @@ export interface Roller {
   id: number;
   kind: Kind;
   r: number;
-  /** Speed toward Tilly. */
+  /** Speed toward Boo. */
   v: number;
   /** Time its center reaches her. Planning by arrival keeps faster objects from bunching up with slower ones. */
   arrive: number;
@@ -42,7 +42,7 @@ export class Run {
   private nextId = 1;
   private events: RunEvent[] = [];
 
-  /** `reach` is the distance from Tilly to where objects appear, so small screens get a gentler top speed. */
+  /** `reach` is the distance from Boo to where objects appear, so small screens get a gentler top speed. */
   constructor(private random: () => number = Math.random, public reach = 1200) {}
 
   get speed(): number {
@@ -54,7 +54,7 @@ export class Run {
     return this.t < this.safeUntil;
   }
 
-  /** Distance from Tilly's center to the object's center (positive is still ahead). */
+  /** Distance from Boo's center to the object's center (positive is still ahead). */
   distance(o: Roller): number {
     return o.v * (o.arrive - this.t);
   }
@@ -68,13 +68,13 @@ export class Run {
     this.events = [];
     if (this.over) return this.events;
     this.t += dt;
-    this.moveTilly(dt);
+    this.moveBoo(dt);
     this.plan();
     this.checkRollers();
     return this.events;
   }
 
-  private moveTilly(dt: number): void {
+  private moveBoo(dt: number): void {
     if (this.grounded && this.t <= this.wantJumpUntil) {
       this.vy = CONFIG.jumpSpeed;
       this.grounded = false;

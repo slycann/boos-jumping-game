@@ -1,6 +1,6 @@
 // Offline support: after the first visit the whole game works without internet.
 // Pages are network-first (so updates arrive); everything else is cache-first.
-const CACHE = 'rolly-meadow-v1';
+const CACHE = 'boos-jumping-game-v1';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

@@ -1,7 +1,7 @@
 import './styles.css';
-import { drawMeadow, type View } from './art/meadow';
+import { drawFront, drawMeadow, paintMeadow, type View } from './art/meadow';
 import { drawRoller, restHeight } from './art/rollers';
-import { drawTilly, type Mood } from './art/tilly';
+import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
 import { CONFIG } from './config';
 import { Run, type RunEvent } from './game/run';
@@ -35,9 +35,11 @@ let overAt = 0;
 let glow = 0;
 let left = 0;
 let sparks: Spark[] = [];
+let firstPaint = true;
+let repaint = 0;
 
-const tillyX = () => Math.max(120, Math.min(260, view.w * 0.2));
-const reach = () => view.w - tillyX() + 80;
+const booX = () => Math.max(120, Math.min(260, view.w * 0.2));
+const reach = () => view.w - booX() + 80;
 
 function resize(): void {
   const w = window.innerWidth;
@@ -51,6 +53,11 @@ function resize(): void {
   view.h = h / scale;
   view.ground = view.h - Math.max(120, view.h * 0.2);
   run.reach = reach();
+  // Repainting the scenery takes a moment, so wait until the window stops changing size.
+  clearTimeout(repaint);
+  if (firstPaint) paintMeadow(view, scale * dpr);
+  else repaint = window.setTimeout(() => paintMeadow(view, scale * dpr), 200);
+  firstPaint = false;
 }
 
 function burst(x: number, y: number, n: number, power: number): void {
@@ -101,7 +108,7 @@ function finish(): void {
 }
 
 function handle(e: RunEvent): void {
-  const x = tillyX();
+  const x = booX();
   if (e.type === 'jump') {
     sfx.jump();
   } else if (e.type === 'land') {
@@ -212,7 +219,7 @@ function drawRollers(x0: number): void {
       spin = s * 9;
     }
     const y = view.ground - restHeight(o, spin) - lift;
-    ctx.fillStyle = 'rgba(40,90,40,0.25)';
+    ctx.fillStyle = 'rgba(24,48,18,0.45)';
     ctx.beginPath();
     ctx.ellipse(x, view.ground + 3, o.r * 0.9, 7, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -226,12 +233,12 @@ function drawRollers(x0: number): void {
 function draw(): void {
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   drawMeadow(ctx, view, scroll, clock, glow);
-  const x = tillyX();
+  const x = booX();
   if (phase !== 'menu') drawRollers(x);
 
   const y = phase === 'menu' ? 0 : run.y;
   const shade = Math.max(0.35, 1 - y / 320);
-  ctx.fillStyle = `rgba(40,90,40,${0.28 * shade})`;
+  ctx.fillStyle = `rgba(24,48,18,${0.5 * shade})`;
   ctx.beginPath();
   ctx.ellipse(x, view.ground + 4, 34 * shade, 8 * shade, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -242,7 +249,7 @@ function draw(): void {
   ctx.save();
   ctx.globalAlpha = flashing ? 0.4 : 1;
   ctx.translate(x, view.ground + 2 - y);
-  drawTilly(ctx, {
+  drawBoo(ctx, {
     stride: scroll / 27,
     grounded: y === 0,
     vy: run.vy,
@@ -251,6 +258,8 @@ function draw(): void {
     squash: Math.max(0, 1 - (clock - landedAt) / 0.16),
   });
   ctx.restore();
+
+  drawFront(ctx, view, scroll);
 
   sparks = sparks.filter((s) => clock - s.born < s.life);
   for (const s of sparks) {
@@ -300,5 +309,5 @@ $('menuBest').textContent = save.best ? `Your best: ${plural(save.best)}` : '';
 setMuted(save.muted);
 resize();
 setPhase('menu');
-if (import.meta.env.DEV) Object.assign(window, { rolly: { run: () => run, phase: () => phase } });
+if (import.meta.env.DEV) Object.assign(window, { boo: { run: () => run, phase: () => phase } });
 requestAnimationFrame(frame);

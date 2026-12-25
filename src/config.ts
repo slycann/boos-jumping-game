@@ -1,5 +1,5 @@
 // Every number that changes how the game feels. Distances are in "meadow units":
-// the screen is usually 720 units tall, and Tilly is about 125 units tall.
+// the screen is usually 720 units tall, and Boo is about 125 units tall.
 export const CONFIG = {
   lives: 3,
   /** Seconds of flashing after a bump, when nothing can hurt her. */
@@ -32,7 +32,7 @@ export const CONFIG = {
   /** Celebrate every this many jumps. */
   cheerEvery: 10,
 
-  /** Half of Tilly's width for bumps. Smaller than she looks, so near misses are kind. */
+  /** Half of Boo's width for bumps. Smaller than she looks, so near misses are kind. */
   playerHalfWidth: 20,
   /** Bump size of an object compared with how it looks. */
   forgiveness: 0.78,

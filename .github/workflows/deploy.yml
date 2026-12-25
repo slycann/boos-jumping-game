@@ -1,4 +1,4 @@
-name: Build and publish Rolly Meadow to GitHub Pages
+name: Build and publish Boo's Jumping Game to GitHub Pages
 
 on:
   push:

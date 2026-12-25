@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-// Relative base so the same build works on GitHub Pages (/rolly-meadow-game/) and from any folder.
+// Relative base so the same build works on GitHub Pages (/boos-jumping-game/) and from any folder.
 export default defineConfig({
   base: './',
   // Reachable from an iPhone/iPad on the same Wi-Fi (http://<mac>.local:5175) for playtesting.

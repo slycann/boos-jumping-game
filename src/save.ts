@@ -1,5 +1,5 @@
 // The best score and sound setting, kept on this device only.
-const KEY = 'rolly-meadow.v1';
+const KEY = 'boos-jumping-game.v1';
 
 function load(): { best: number; muted: boolean } {
   try {

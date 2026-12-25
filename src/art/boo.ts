@@ -1,4 +1,4 @@
-// Tilly Button, a patchwork toy kitten in yellow rain boots. Drawn with shapes, so there are no image files.
+// Boo, a patchwork toy kitten in yellow rain boots. Drawn with shapes, so there are no image files.
 export type Mood = 'happy' | 'ouch' | 'rest';
 
 export interface Pose {
@@ -150,8 +150,8 @@ function face(c: C, mood: Mood, t: number): void {
   }
 }
 
-/** Draws Tilly facing right with her feet at 0,0. */
-export function drawTilly(c: C, p: Pose): void {
+/** Draws Boo facing right with her feet at 0,0. */
+export function drawBoo(c: C, p: Pose): void {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
