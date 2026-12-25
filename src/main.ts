@@ -4,7 +4,7 @@ import { drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
 import { CONFIG } from './config';
-import { Run, type RunEvent } from './game/run';
+import { hopHeight, needsDouble, Run, type RunEvent } from './game/run';
 import { save } from './save';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol === 'https:') {
@@ -15,7 +15,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('scene') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
-type Phase = 'menu' | 'playing' | 'paused' | 'over';
+type Phase = 'menu' | 'help' | 'playing' | 'paused' | 'over';
 interface Spark { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string; size: number }
 
 const STEP = 1 / 120;
@@ -26,11 +26,17 @@ let scale = 1;
 let dpr = 1;
 let phase: Phase = 'menu';
 let run = new Run();
+/** A game is under way, even if it is waiting behind the pause screen or home menu. */
+let started = false;
 let clock = 0;
 let scroll = 0;
 let pace = 0;
 let landedAt = -9;
 let bumpedAt = -9;
+let doubledAt = -9;
+/** After a pause, the game waits until this time so nobody is caught by surprise. */
+let holdUntil = 0;
+let hinted = false;
 let overAt = 0;
 let glow = 0;
 let left = 0;
@@ -77,15 +83,54 @@ function showHud(): void {
 function setPhase(next: Phase): void {
   phase = next;
   document.body.dataset.phase = next;
-  for (const p of ['menu', 'paused', 'over']) $(p).hidden = p !== next;
-  $('hud').hidden = next === 'menu';
+  for (const p of ['menu', 'help', 'paused', 'over']) $(p).hidden = p !== next;
+  $('hud').hidden = atHome();
+}
+
+const atHome = () => phase === 'menu' || phase === 'help';
+
+function announce(text: string): void {
+  const el = $('cheer');
+  el.textContent = text;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+/** Saves the score if it is a record. Also used when a game is left early, so no record is lost. */
+function recordBest(): boolean {
+  if (run.score <= save.best) return false;
+  save.best = run.score;
+  save.write();
+  return true;
+}
+
+/** The home menu. A game in progress waits here and can be picked up again. */
+function goHome(): void {
+  recordBest();
+  $('cheer').classList.remove('show');
+  $('playBtn').textContent = started ? 'Keep playing' : 'Play';
+  $('newBtn').hidden = !started;
+  $('menuNote').textContent = started ? `Your game is waiting at ${plural(run.score)}.` : '';
+  $('menuBest').textContent = String(save.best);
+  setPhase('menu');
+}
+
+function resume(): void {
+  holdUntil = clock + 0.9;
+  announce('Ready?');
+  setPhase('playing');
 }
 
 function start(): void {
+  recordBest();
+  started = true;
+  hinted = false;
+  holdUntil = 0;
   run = new Run(Math.random, reach());
   sparks = [];
   left = 0;
-  landedAt = bumpedAt = -9;
+  landedAt = bumpedAt = doubledAt = -9;
   showHud();
   setPhase('playing');
 }
@@ -93,11 +138,8 @@ function start(): void {
 const plural = (n: number) => `${n} ${n === 1 ? 'jump' : 'jumps'}`;
 
 function finish(): void {
-  const isBest = run.score > save.best;
-  if (isBest) {
-    save.best = run.score;
-    save.write();
-  }
+  const isBest = recordBest();
+  started = false;
   overAt = clock;
   $('finalScore').textContent = String(run.score);
   $('finalWord').textContent = run.score === 1 ? 'jump' : 'jumps';
@@ -110,7 +152,13 @@ function finish(): void {
 function handle(e: RunEvent): void {
   const x = booX();
   if (e.type === 'jump') {
-    sfx.jump();
+    if (e.double) {
+      doubledAt = clock;
+      sfx.doubleJump();
+      burst(x, view.ground - run.y - 8, 9, 170);
+    } else {
+      sfx.jump();
+    }
   } else if (e.type === 'land') {
     landedAt = clock;
     sfx.land();
@@ -124,11 +172,7 @@ function handle(e: RunEvent): void {
       sfx.cheer();
       glow = 1;
       burst(x, view.ground - 170, 46, 480);
-      const cheer = $('cheer');
-      cheer.textContent = `${e.score} jumps!`;
-      cheer.classList.remove('show');
-      void cheer.offsetWidth;
-      cheer.classList.add('show');
+      announce(`${e.score} jumps!`);
     } else {
       sfx.clear(e.score);
       burst(x - 50, view.ground - 40, 7, 190);
@@ -142,13 +186,15 @@ function handle(e: RunEvent): void {
   }
 }
 
-/** The one button of the game: start, jump, resume or play again. */
+/** The one button of the game: start, jump, keep going or play again. */
 function press(): void {
   sfx.unlock();
   if (phase === 'playing') {
-    run.jump();
-  } else if (phase === 'paused') {
-    setPhase('playing');
+    if (clock >= holdUntil) run.jump();
+  } else if (phase === 'help') {
+    setPhase('menu');
+  } else if (phase === 'paused' || (phase === 'menu' && started)) {
+    resume();
   } else if (phase === 'menu' || clock - overAt > 0.7) {
     // The short wait keeps a last-moment jump from skipping the score.
     start();
@@ -157,7 +203,8 @@ function press(): void {
 
 function togglePause(): void {
   if (phase === 'playing') setPhase('paused');
-  else if (phase === 'paused') setPhase('playing');
+  else if (phase === 'paused') resume();
+  else if (phase === 'help') setPhase('menu');
 }
 
 function setMuted(m: boolean): void {
@@ -177,6 +224,8 @@ window.addEventListener('keydown', (e) => {
     return;
   } else if (e.code === 'Escape' || e.code === 'KeyP') {
     togglePause();
+  } else if (e.code === 'KeyH') {
+    if (!atHome()) goHome();
   } else if (e.code === 'KeyM') {
     setMuted(!save.muted);
   }
@@ -186,9 +235,16 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('pointerdown', (e) => {
-  if (!(e.target as Element).closest('button')) press();
+  if (phase === 'playing' && !(e.target as Element).closest('button')) press();
 });
 for (const id of ['playBtn', 'resumeBtn', 'againBtn']) $(id).addEventListener('click', press);
+for (const id of ['homeBtn', 'pausedHomeBtn', 'overHomeBtn']) $(id).addEventListener('click', goHome);
+$('newBtn').addEventListener('click', () => {
+  sfx.unlock();
+  start();
+});
+$('helpBtn').addEventListener('click', () => setPhase('help'));
+$('helpBackBtn').addEventListener('click', () => setPhase('menu'));
 $('pauseBtn').addEventListener('click', togglePause);
 $('muteBtn').addEventListener('click', () => {
   setMuted(!save.muted);
@@ -209,7 +265,8 @@ function drawRollers(x0: number): void {
     const d = run.distance(o);
     if (d > reach() + 60) continue;
     let x = x0 + d;
-    let lift = 0;
+    let lift = hopHeight(o, run.t);
+    const squash = o.hop && o.state !== 'bumped' ? Math.max(0, 1 - lift / 14) : 0;
     let spin = d / o.r;
     if (o.state === 'bumped') {
       // Bounces off ahead of her and away over the grass.
@@ -221,10 +278,13 @@ function drawRollers(x0: number): void {
     const y = view.ground - restHeight(o, spin) - lift;
     ctx.fillStyle = 'rgba(24,48,18,0.45)';
     ctx.beginPath();
-    ctx.ellipse(x, view.ground + 3, o.r * 0.9, 7, 0, 0, Math.PI * 2);
+    const far = Math.max(0.5, 1 - lift / 300);
+    ctx.ellipse(x, view.ground + 3, o.r * 0.9 * far, 7 * far, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(x, y + o.r);
+    ctx.scale(1 + squash * 0.14, 1 - squash * 0.18);
+    ctx.translate(0, -o.r);
     drawRoller(ctx, o, spin);
     ctx.restore();
   }
@@ -234,18 +294,18 @@ function draw(): void {
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   drawMeadow(ctx, view, scroll, clock, glow);
   const x = booX();
-  if (phase !== 'menu') drawRollers(x);
+  if (!atHome()) drawRollers(x);
 
-  const y = phase === 'menu' ? 0 : run.y;
+  const y = atHome() ? 0 : run.y;
   const shade = Math.max(0.35, 1 - y / 320);
   ctx.fillStyle = `rgba(24,48,18,${0.5 * shade})`;
   ctx.beginPath();
   ctx.ellipse(x, view.ground + 4, 34 * shade, 8 * shade, 0, 0, Math.PI * 2);
   ctx.fill();
-  const flashing = phase !== 'menu' && !run.over && run.safe && Math.floor(run.t * 12) % 2 === 1;
+  const flashing = !atHome() && !run.over && run.safe && Math.floor(run.t * 12) % 2 === 1;
   let mood: Mood = 'happy';
   if (phase === 'over') mood = clock - overAt < 0.8 ? 'ouch' : 'rest';
-  else if (clock - bumpedAt < 0.6) mood = 'ouch';
+  else if (!atHome() && clock - bumpedAt < 0.6) mood = 'ouch';
   ctx.save();
   ctx.globalAlpha = flashing ? 0.4 : 1;
   ctx.translate(x, view.ground + 2 - y);
@@ -256,6 +316,7 @@ function draw(): void {
     mood,
     t: clock,
     squash: Math.max(0, 1 - (clock - landedAt) / 0.16),
+    flip: Math.min(1, (clock - doubledAt) / 0.42),
   });
   ctx.restore();
 
@@ -282,14 +343,31 @@ function draw(): void {
   ctx.globalAlpha = 1;
 }
 
+/** Shows how to clear the first high bouncer, and plays a boing each time one lands nearby. */
+function hintAndBounce(dt: number): void {
+  for (const o of run.rollers) {
+    if (!o.hop || o.state !== 'coming') continue;
+    const eta = o.arrive - run.t;
+    if (!hinted && needsDouble(o) && eta < 1.7) {
+      hinted = true;
+      announce('Jump twice!');
+    }
+    const half = Math.sqrt((2 * o.hop) / CONFIG.hopGravity);
+    const bounces = (t: number) => Math.floor((t - o.arrive + half) / (2 * half));
+    if (eta > 0 && eta < 2 && bounces(run.t + dt) !== bounces(run.t)) sfx.boing(1 - eta / 2.4);
+  }
+}
+
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   if (phase !== 'paused') {
+    const holding = phase === 'playing' && clock < holdUntil;
     clock += dt;
     glow = Math.max(0, glow - dt / 4);
-    if (phase === 'playing') {
+    if (phase === 'playing' && !holding) {
+      hintAndBounce(dt);
       left += dt;
       while (left >= STEP && phase === 'playing') {
         left -= STEP;
@@ -297,17 +375,16 @@ function frame(now: number): void {
       }
     }
     // The ground moves a bit slower than the objects, so they really do roll toward her.
-    const target = phase === 'over' ? 0 : phase === 'menu' ? 230 : run.speed * 0.68;
-    pace += (target - pace) * Math.min(1, dt * (phase === 'over' ? 6 : 3));
+    const target = phase === 'over' || holding ? 0 : atHome() ? 230 : run.speed * 0.68;
+    pace += (target - pace) * Math.min(1, dt * (phase === 'over' || holding ? 6 : 3));
     scroll += pace * dt;
   }
   draw();
   requestAnimationFrame(frame);
 }
 
-$('menuBest').textContent = save.best ? `Your best: ${plural(save.best)}` : '';
 setMuted(save.muted);
 resize();
-setPhase('menu');
+goHome();
 if (import.meta.env.DEV) Object.assign(window, { boo: { run: () => run, phase: () => phase } });
 requestAnimationFrame(frame);

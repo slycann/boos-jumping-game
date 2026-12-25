@@ -10,6 +10,8 @@ export interface Roller {
   /** Time its center reaches her. Planning by arrival keeps faster objects from bunching up with slower ones. */
   arrive: number;
   look: number;
+  /** How high it bounces as it comes. 0 means it only rolls. */
+  hop: number;
   state: 'coming' | 'cleared' | 'bumped';
   /** She passed through it while flashing, so it earns nothing. */
   ghosted: boolean;
@@ -17,11 +19,22 @@ export interface Roller {
 }
 
 export type RunEvent =
-  | { type: 'jump' }
+  | { type: 'jump'; double: boolean }
   | { type: 'land' }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
   | { type: 'bump'; roller: Roller; lives: number }
   | { type: 'over' };
+
+/** Height of a bouncing object above the grass. Every bounce is timed so it is at its highest when it reaches Boo. */
+export function hopHeight(o: Roller, t: number): number {
+  if (!o.hop) return 0;
+  const half = Math.sqrt((2 * o.hop) / CONFIG.hopGravity);
+  const since = t - o.arrive + half;
+  const fromTop = since - Math.floor(since / (2 * half)) * 2 * half - half;
+  return Math.max(0, o.hop - (CONFIG.hopGravity * fromTop * fromTop) / 2);
+}
+
+export const needsDouble = (o: Roller) => o.hop >= CONFIG.highHop.height;
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
@@ -31,6 +44,7 @@ export class Run {
   y = 0;
   vy = 0;
   grounded = true;
+  canDouble = false;
   lives: number = CONFIG.lives;
   score = 0;
   safeUntil = 0;
@@ -40,6 +54,7 @@ export class Run {
   private wantJumpUntil = -1;
   private nextArrival = CONFIG.firstArrival;
   private nextId = 1;
+  private hadHighHop = false;
   private events: RunEvent[] = [];
 
   /** `reach` is the distance from Boo to where objects appear, so small screens get a gentler top speed. */
@@ -78,8 +93,14 @@ export class Run {
     if (this.grounded && this.t <= this.wantJumpUntil) {
       this.vy = CONFIG.jumpSpeed;
       this.grounded = false;
+      this.canDouble = true;
       this.wantJumpUntil = -1;
-      this.events.push({ type: 'jump' });
+      this.events.push({ type: 'jump', double: false });
+    } else if (!this.grounded && this.canDouble && this.t <= this.wantJumpUntil) {
+      this.vy = CONFIG.doubleJumpSpeed;
+      this.canDouble = false;
+      this.wantJumpUntil = -1;
+      this.events.push({ type: 'jump', double: true });
     }
     if (this.grounded) return;
     this.y += this.vy * dt - (CONFIG.gravity * dt * dt) / 2;
@@ -97,16 +118,19 @@ export class Run {
     const lead = this.reach / (this.speed * 0.9) + 0.1;
     while (this.nextArrival - this.t < lead) {
       const kind = this.pick(false);
-      this.add(kind, this.nextArrival, this.speed);
-      if (KINDS[kind].small && this.score >= CONFIG.pairsFrom && this.random() < CONFIG.pairChance) {
+      const hop = this.pickHop(kind);
+      const high = hop >= CONFIG.highHop.height;
+      if (high) this.nextArrival += CONFIG.highHopRoom;
+      this.add(kind, this.nextArrival, this.speed, hop);
+      if (!hop && KINDS[kind].small && this.score >= CONFIG.pairsFrom && this.random() < CONFIG.pairChance) {
         const first = this.rollers[this.rollers.length - 1];
         this.nextArrival += CONFIG.pairGap;
-        this.add(this.pick(true), this.nextArrival, this.speed, first.v);
+        this.add(this.pick(true), this.nextArrival, this.speed, 0, first.v);
       }
       const k = Math.min(1, this.score / CONFIG.gapRampJumps);
       const min = lerp(CONFIG.gapStart.min, CONFIG.gapHard.min, k);
       const max = lerp(CONFIG.gapStart.max, CONFIG.gapHard.max, k);
-      this.nextArrival += lerp(min, max, this.random());
+      this.nextArrival += lerp(min, max, this.random()) + (high ? CONFIG.highHopRoom : 0);
     }
   }
 
@@ -115,8 +139,19 @@ export class Run {
     return open[Math.min(open.length - 1, Math.floor(this.random() * open.length))];
   }
 
-  private add(kind: Kind, arrive: number, speed: number, v = speed * KINDS[kind].speed): void {
-    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), state: 'coming', ghosted: false, bumpedAt: 0 });
+  private pickHop(kind: Kind): number {
+    const { lowHop, highHop } = CONFIG;
+    // A bouncing egg is so small that a perfect single jump could almost clear it, so eggs only bounce low.
+    if (kind !== 'egg' && this.score >= highHop.from && (!this.hadHighHop || this.random() < highHop.chance)) {
+      this.hadHighHop = true;
+      return highHop.height;
+    }
+    if (KINDS[kind].small && this.score >= lowHop.from && this.random() < lowHop.chance) return lowHop.height;
+    return 0;
+  }
+
+  private add(kind: Kind, arrive: number, speed: number, hop: number, v = speed * KINDS[kind].speed): void {
+    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, state: 'coming', ghosted: false, bumpedAt: 0 });
   }
 
   private checkRollers(): void {
@@ -125,7 +160,8 @@ export class Run {
       const d = this.distance(o);
       const r = o.r * CONFIG.forgiveness;
       const dx = Math.max(0, Math.abs(d) - CONFIG.playerHalfWidth);
-      const dy = Math.max(0, this.y - o.r);
+      const middle = o.r + hopHeight(o, this.t);
+      const dy = Math.max(0, this.y - middle, middle - (this.y + CONFIG.playerHeight));
       if (dx * dx + dy * dy < r * r) {
         if (this.safe) {
           o.ghosted = true;

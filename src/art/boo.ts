@@ -12,6 +12,8 @@ export interface Pose {
   t: number;
   /** 0 to 1, how squashed she is just after landing. */
   squash: number;
+  /** 0 to 1 through the somersault of a double jump. */
+  flip: number;
 }
 
 const INK = '#5b3a4a';
@@ -160,6 +162,7 @@ export function drawBoo(c: C, p: Pose): void {
   const bob = run ? Math.abs(Math.sin(p.stride)) * 5 : 0;
   if (!p.grounded) {
     c.translate(0, -50);
+    c.rotate(p.flip * Math.PI * 2);
     c.rotate(Math.max(-0.2, Math.min(0.16, -p.vy / 5200)));
     c.translate(0, 50);
   }

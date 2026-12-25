@@ -6,7 +6,10 @@ export const CONFIG = {
   safeAfterBump: 1.5,
 
   gravity: 2700,
-  jumpSpeed: 1070,
+  /** One jump reaches 150 units. */
+  jumpSpeed: 900,
+  /** The second jump, pressed in the air. Together they reach about 285. */
+  doubleJumpSpeed: 860,
   /** A press this many seconds before landing still counts as a jump. */
   jumpBuffer: 0.14,
 
@@ -21,6 +24,14 @@ export const CONFIG = {
   gapHard: { min: 1.1, max: 1.8 },
   /** Objects cleared before gaps are at their tightest. */
   gapRampJumps: 60,
+  /** Low bounces: one well-timed jump still clears them. */
+  lowHop: { from: 5, chance: 0.25, height: 40 },
+  /** High bounces: too high for one jump, too low to run under, so they take a double jump. */
+  highHop: { from: 7, chance: 0.3, height: 108 },
+  hopGravity: 1500,
+  /** Extra seconds on both sides of a high bounce, because a double jump takes longer. */
+  highHopRoom: 0.35,
+
   /** Quiet time before the first object. */
   firstArrival: 2.8,
 
@@ -34,6 +45,8 @@ export const CONFIG = {
 
   /** Half of Boo's width for bumps. Smaller than she looks, so near misses are kind. */
   playerHalfWidth: 20,
+  /** How tall Boo is for bumps. */
+  playerHeight: 118,
   /** Bump size of an object compared with how it looks. */
   forgiveness: 0.78,
 } as const;

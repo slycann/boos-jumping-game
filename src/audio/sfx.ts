@@ -81,6 +81,16 @@ class Sfx {
     this.noise(0.12, 0.08, 3000);
   }
 
+  doubleJump(): void {
+    this.tone(520, 0.24, 'sine', 0.22, 0, 1180);
+    this.tone(1040, 0.16, 'triangle', 0.1, 0.05, 1760);
+  }
+
+  /** A soft boing for a bouncing object, louder as it gets close. */
+  boing(vol: number): void {
+    this.tone(150, 0.16, 'sine', 0.2 * vol, 0, 290);
+  }
+
   land(): void {
     this.tone(140, 0.12, 'sine', 0.25, 0, 80);
     this.noise(0.08, 0.15, 500);

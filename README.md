@@ -4,16 +4,18 @@ A 2D side-scrolling web game. Boo, a patchwork toy kitten in yellow rain boots, 
 
 ## Controls
 
-| | Jump / start | Pause | Sound |
-|---|---|---|---|
-| Keyboard | Space | P or Esc | M |
-| Mouse or touch | Click or tap anywhere | ⏸ button | 🔊 button |
+| | Jump | Pause | Sound | Home menu |
+|---|---|---|---|---|
+| Keyboard | Space (again in the air for a double jump) | P or Esc | M | H |
+| Mouse or touch | Click or tap (again in the air for a double jump) | ⏸ button | 🔊 button | 🏠 button |
 
 ## How it plays
 
 - Every object cleared is one jump on the score. Your best is kept on the device.
 - Three hearts. A bump costs one, then she flashes and is safe for a moment.
 - It starts gently and speeds up. Tires arrive after 3 jumps, yarn after 8, watermelons after 14, and pairs of small objects after 15.
+- Some objects bounce. Low bouncers (after 5 jumps) take one jump. High bouncers (after 7) are too high for one jump and too low to run under, so they take a double jump.
+- The home menu is always one press away. A game in progress waits there until you pick "Keep playing" or "New game".
 - Every 10 jumps the rainbows light up.
 
 All the numbers that change the feel are in `src/config.ts`.

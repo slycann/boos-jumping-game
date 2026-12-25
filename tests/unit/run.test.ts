@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG, KINDS } from '../../src/config';
-import { Run, type RunEvent } from '../../src/game/run';
+import { CONFIG, KINDS, type Kind } from '../../src/config';
+import { needsDouble, Run, type RunEvent } from '../../src/game/run';
 
 const DT = 1 / 120;
 
@@ -12,26 +12,31 @@ function seeded(seed: number): () => number {
   };
 }
 
-/** Plays with a jump timed so the middle of the hop is over the object (or pair), off by `error` seconds. */
+const UP = CONFIG.jumpSpeed / CONFIG.gravity;
+const DOUBLE_UP = UP + CONFIG.doubleJumpSpeed / CONFIG.gravity;
+
+/** Plays by aiming the top of a jump (or double jump) at each object or pair, off by `error` seconds. */
 function play(run: Run, until: number, error = () => 0): RunEvent[] {
   const all: RunEvent[] = [];
-  const halfHop = CONFIG.jumpSpeed / CONFIG.gravity;
   const aimed = new Set<number>();
-  let jumpAt = Infinity;
-  while (run.score < until && !run.over && run.t < 1000) {
+  let presses: number[] = [];
+  while (run.score < until && !run.over && run.t < 1500) {
     const next = run.rollers.find((o) => o.state === 'coming' && !aimed.has(o.id));
-    if (next && jumpAt === Infinity) {
+    if (next && !presses.length && next.arrive - run.t < 0.75) {
       const partner = run.rollers.find((o) => o.id === next.id + 1 && o.arrive - next.arrive < 0.3);
-      if (partner || next.arrive - run.t < 0.7) {
-        const middle = partner ? (next.arrive + partner.arrive) / 2 : next.arrive;
-        jumpAt = middle - halfHop + error();
-        aimed.add(next.id);
-        if (partner) aimed.add(partner.id);
+      aimed.add(next.id);
+      if (partner) aimed.add(partner.id);
+      const middle = partner ? (next.arrive + partner.arrive) / 2 : next.arrive;
+      if (needsDouble(next)) {
+        const first = middle - DOUBLE_UP + error();
+        presses = [first, first + UP + error()];
+      } else {
+        presses = [middle - UP + error()];
       }
     }
-    if (run.t >= jumpAt) {
+    if (presses.length && run.t >= presses[0]) {
       run.jump();
-      jumpAt = Infinity;
+      presses.shift();
     }
     all.push(...run.step(DT));
   }
@@ -39,23 +44,28 @@ function play(run: Run, until: number, error = () => 0): RunEvent[] {
 }
 
 describe('jumping', () => {
-  it('goes up, comes down, and cannot jump again in the air', () => {
+  it('jumps once more in the air, but not a third time', () => {
     const run = new Run(seeded(1));
     run.jump();
     run.step(DT);
     expect(run.grounded).toBe(false);
+    for (let i = 0; i < 30; i++) run.step(DT);
+    run.jump();
+    expect(run.step(DT)).toContainEqual({ type: 'jump', double: true });
     for (let i = 0; i < 20; i++) run.step(DT);
     run.jump();
     const vy = run.vy;
     run.step(DT);
     expect(run.vy).toBeLessThan(vy);
-    for (let i = 0; i < 90; i++) run.step(DT);
+    for (let i = 0; i < 110; i++) run.step(DT);
     expect(run.grounded).toBe(true);
     expect(run.y).toBe(0);
   });
 
-  it('remembers a press made just before landing', () => {
+  it('remembers a press made just before landing from a double jump', () => {
     const run = new Run(seeded(1));
+    run.jump();
+    run.step(DT);
     run.jump();
     run.step(DT);
     while (run.vy > 0 || run.y > 40) run.step(DT);
@@ -65,9 +75,44 @@ describe('jumping', () => {
     expect(events.map((e) => e.type)).toEqual(['land', 'jump']);
   });
 
-  it('clears the tallest object with room to spare', () => {
+  it('clears anything that only rolls with one jump', () => {
     const top = CONFIG.jumpSpeed ** 2 / (2 * CONFIG.gravity);
-    expect(top).toBeGreaterThan(Math.max(...Object.values(KINDS).map((k) => k.r)) * 2 + 60);
+    expect(top).toBeGreaterThan(Math.max(...Object.values(KINDS).map((k) => k.r)) * 2 + 40);
+  });
+});
+
+describe('high bouncers', () => {
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'egg');
+  const facing = (kind: Kind, v: number) => {
+    const run = new Run(seeded(1));
+    run.step(DT);
+    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop: CONFIG.highHop.height, state: 'coming', ghosted: false, bumpedAt: 0 }];
+    return run;
+  };
+  const bumps = (run: Run, presses: number[]) => {
+    let hit = false;
+    while (run.t < 2.2) {
+      if (presses.length && run.t >= presses[0]) {
+        run.jump();
+        presses.shift();
+      }
+      if (run.step(DT).some((e) => e.type === 'bump' && e.roller.id === 999)) hit = true;
+    }
+    return hit;
+  };
+
+  it.each(kinds)('%s always hits Boo after one jump or none, and never after a good double jump', (kind) => {
+    for (const v of [CONFIG.startSpeed, 600, CONFIG.maxSpeed * 1.08]) {
+      expect(bumps(facing(kind, v), [])).toBe(true);
+      for (let at = 0.6; at < 1.6; at += 0.02) expect(bumps(facing(kind, v), [at]), `jump at ${at}`).toBe(true);
+      for (const off of [-0.1, 0, 0.1]) expect(bumps(facing(kind, v), [1.5 - DOUBLE_UP + off, 1.5 - DOUBLE_UP + UP + off])).toBe(false);
+    }
+  });
+
+  it('show up in a normal game', () => {
+    const cleared = play(new Run(seeded(6)), 60).filter((e) => e.type === 'clear');
+    expect(cleared.filter((e) => needsDouble(e.roller)).length).toBeGreaterThan(5);
+    expect(cleared.slice(0, CONFIG.highHop.from).some((e) => needsDouble(e.roller))).toBe(false);
   });
 });
 
