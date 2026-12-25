@@ -1,0 +1,50 @@
+// Every number that changes how the game feels. Distances are in "meadow units":
+// the screen is usually 720 units tall, and Tilly is about 125 units tall.
+export const CONFIG = {
+  lives: 3,
+  /** Seconds of flashing after a bump, when nothing can hurt her. */
+  safeAfterBump: 1.5,
+
+  gravity: 2700,
+  jumpSpeed: 1070,
+  /** A press this many seconds before landing still counts as a jump. */
+  jumpBuffer: 0.14,
+
+  /** How fast objects come toward her, in units per second. */
+  startSpeed: 430,
+  maxSpeed: 820,
+  /** Extra speed for each object cleared. */
+  speedPerJump: 5,
+
+  /** Seconds between arrivals (random between min and max): at the start, and once it is hardest. */
+  gapStart: { min: 1.7, max: 2.5 },
+  gapHard: { min: 1.1, max: 1.8 },
+  /** Objects cleared before gaps are at their tightest. */
+  gapRampJumps: 60,
+  /** Quiet time before the first object. */
+  firstArrival: 2.8,
+
+  /** Two small objects close together: when they begin, how often, and how far apart in seconds. */
+  pairsFrom: 15,
+  pairChance: 0.22,
+  pairGap: 0.15,
+
+  /** Celebrate every this many jumps. */
+  cheerEvery: 10,
+
+  /** Half of Tilly's width for bumps. Smaller than she looks, so near misses are kind. */
+  playerHalfWidth: 20,
+  /** Bump size of an object compared with how it looks. */
+  forgiveness: 0.78,
+} as const;
+
+export type Kind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon';
+
+/** Size (radius), roll speed compared with the others, and how many jumps before it can appear. */
+export const KINDS: Record<Kind, { r: number; speed: number; from: number; small: boolean }> = {
+  egg: { r: 27, speed: 0.94, from: 0, small: true },
+  ball: { r: 32, speed: 1, from: 0, small: true },
+  tire: { r: 42, speed: 1.08, from: 3, small: false },
+  yarn: { r: 29, speed: 0.97, from: 8, small: true },
+  melon: { r: 38, speed: 1.04, from: 14, small: false },
+};

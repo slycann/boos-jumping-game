@@ -1,0 +1,304 @@
+import './styles.css';
+import { drawMeadow, type View } from './art/meadow';
+import { drawRoller, restHeight } from './art/rollers';
+import { drawTilly, type Mood } from './art/tilly';
+import { sfx } from './audio/sfx';
+import { CONFIG } from './config';
+import { Run, type RunEvent } from './game/run';
+import { save } from './save';
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol === 'https:') {
+  void navigator.serviceWorker.register('./sw.js');
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('scene') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
+
+type Phase = 'menu' | 'playing' | 'paused' | 'over';
+interface Spark { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string; size: number }
+
+const STEP = 1 / 120;
+const SPARKS = ['#ff6f7d', '#ffd23f', '#7ddc8a', '#64bdf5', '#a98bf0', '#ffffff'];
+
+const view: View = { w: 1280, h: 720, ground: 570 };
+let scale = 1;
+let dpr = 1;
+let phase: Phase = 'menu';
+let run = new Run();
+let clock = 0;
+let scroll = 0;
+let pace = 0;
+let landedAt = -9;
+let bumpedAt = -9;
+let overAt = 0;
+let glow = 0;
+let left = 0;
+let sparks: Spark[] = [];
+
+const tillyX = () => Math.max(120, Math.min(260, view.w * 0.2));
+const reach = () => view.w - tillyX() + 80;
+
+function resize(): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  // Normally 720 units tall, but always at least 900 and at most 1700 units wide.
+  scale = Math.max(Math.min(h / 720, w / 900), w / 1700);
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  view.w = w / scale;
+  view.h = h / scale;
+  view.ground = view.h - Math.max(120, view.h * 0.2);
+  run.reach = reach();
+}
+
+function burst(x: number, y: number, n: number, power: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const p = power * (0.4 + Math.random() * 0.6);
+    sparks.push({ x, y, vx: Math.cos(a) * p, vy: Math.sin(a) * p - power * 0.5, born: clock, life: 0.5 + Math.random() * 0.5, color: SPARKS[i % SPARKS.length], size: 5 + Math.random() * 6 });
+  }
+}
+
+function showHud(): void {
+  $('score').textContent = String(run.score);
+  $('lives').innerHTML = Array.from({ length: CONFIG.lives }, (_, i) => `<span class="${i < run.lives ? '' : 'lost'}">♥</span>`).join('');
+  $('lives').setAttribute('aria-label', `${run.lives} hearts left`);
+}
+
+function setPhase(next: Phase): void {
+  phase = next;
+  document.body.dataset.phase = next;
+  for (const p of ['menu', 'paused', 'over']) $(p).hidden = p !== next;
+  $('hud').hidden = next === 'menu';
+}
+
+function start(): void {
+  run = new Run(Math.random, reach());
+  sparks = [];
+  left = 0;
+  landedAt = bumpedAt = -9;
+  showHud();
+  setPhase('playing');
+}
+
+const plural = (n: number) => `${n} ${n === 1 ? 'jump' : 'jumps'}`;
+
+function finish(): void {
+  const isBest = run.score > save.best;
+  if (isBest) {
+    save.best = run.score;
+    save.write();
+  }
+  overAt = clock;
+  $('finalScore').textContent = String(run.score);
+  $('finalWord').textContent = run.score === 1 ? 'jump' : 'jumps';
+  $('finalNote').textContent = isBest ? 'That’s your best ever!' : `Your best: ${plural(save.best)}`;
+  if (isBest) burst(view.w / 2, view.h * 0.3, 50, 520);
+  sfx.gameOver();
+  setPhase('over');
+}
+
+function handle(e: RunEvent): void {
+  const x = tillyX();
+  if (e.type === 'jump') {
+    sfx.jump();
+  } else if (e.type === 'land') {
+    landedAt = clock;
+    sfx.land();
+  } else if (e.type === 'clear') {
+    showHud();
+    const pop = $('score');
+    pop.classList.remove('pop');
+    void pop.offsetWidth;
+    pop.classList.add('pop');
+    if (e.cheer) {
+      sfx.cheer();
+      glow = 1;
+      burst(x, view.ground - 170, 46, 480);
+      const cheer = $('cheer');
+      cheer.textContent = `${e.score} jumps!`;
+      cheer.classList.remove('show');
+      void cheer.offsetWidth;
+      cheer.classList.add('show');
+    } else {
+      sfx.clear(e.score);
+      burst(x - 50, view.ground - 40, 7, 190);
+    }
+  } else if (e.type === 'bump') {
+    bumpedAt = clock;
+    sfx.bump();
+    showHud();
+  } else {
+    finish();
+  }
+}
+
+/** The one button of the game: start, jump, resume or play again. */
+function press(): void {
+  sfx.unlock();
+  if (phase === 'playing') {
+    run.jump();
+  } else if (phase === 'paused') {
+    setPhase('playing');
+  } else if (phase === 'menu' || clock - overAt > 0.7) {
+    // The short wait keeps a last-moment jump from skipping the score.
+    start();
+  }
+}
+
+function togglePause(): void {
+  if (phase === 'playing') setPhase('paused');
+  else if (phase === 'paused') setPhase('playing');
+}
+
+function setMuted(m: boolean): void {
+  save.muted = m;
+  save.write();
+  sfx.setMuted(m);
+  $('muteBtn').textContent = m ? '🔇' : '🔊';
+  $('muteBtn').setAttribute('aria-label', m ? 'Turn sound on' : 'Turn sound off');
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat) press();
+  } else if (e.repeat) {
+    return;
+  } else if (e.code === 'Escape' || e.code === 'KeyP') {
+    togglePause();
+  } else if (e.code === 'KeyM') {
+    setMuted(!save.muted);
+  }
+});
+// Browsers click a focused button when Space is released. Space is only for jumping here.
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') e.preventDefault();
+});
+window.addEventListener('pointerdown', (e) => {
+  if (!(e.target as Element).closest('button')) press();
+});
+for (const id of ['playBtn', 'resumeBtn', 'againBtn']) $(id).addEventListener('click', press);
+$('pauseBtn').addEventListener('click', togglePause);
+$('muteBtn').addEventListener('click', () => {
+  setMuted(!save.muted);
+  $('muteBtn').blur();
+});
+const pauseIfPlaying = () => {
+  if (phase === 'playing') setPhase('paused');
+};
+window.addEventListener('blur', pauseIfPlaying);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseIfPlaying();
+});
+window.addEventListener('resize', resize);
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+function drawRollers(x0: number): void {
+  for (const o of run.rollers) {
+    const d = run.distance(o);
+    if (d > reach() + 60) continue;
+    let x = x0 + d;
+    let lift = 0;
+    let spin = d / o.r;
+    if (o.state === 'bumped') {
+      // Bounces off ahead of her and away over the grass.
+      const s = run.over ? clock - bumpedAt : run.t - o.bumpedAt;
+      x = x0 + 40 + s * 520;
+      lift = Math.abs(Math.sin(s * 5)) * 130 * Math.max(0, 1 - s * 0.5);
+      spin = s * 9;
+    }
+    const y = view.ground - restHeight(o, spin) - lift;
+    ctx.fillStyle = 'rgba(40,90,40,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(x, view.ground + 3, o.r * 0.9, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(x, y);
+    drawRoller(ctx, o, spin);
+    ctx.restore();
+  }
+}
+
+function draw(): void {
+  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+  drawMeadow(ctx, view, scroll, clock, glow);
+  const x = tillyX();
+  if (phase !== 'menu') drawRollers(x);
+
+  const y = phase === 'menu' ? 0 : run.y;
+  const shade = Math.max(0.35, 1 - y / 320);
+  ctx.fillStyle = `rgba(40,90,40,${0.28 * shade})`;
+  ctx.beginPath();
+  ctx.ellipse(x, view.ground + 4, 34 * shade, 8 * shade, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const flashing = phase !== 'menu' && !run.over && run.safe && Math.floor(run.t * 12) % 2 === 1;
+  let mood: Mood = 'happy';
+  if (phase === 'over') mood = clock - overAt < 0.8 ? 'ouch' : 'rest';
+  else if (clock - bumpedAt < 0.6) mood = 'ouch';
+  ctx.save();
+  ctx.globalAlpha = flashing ? 0.4 : 1;
+  ctx.translate(x, view.ground + 2 - y);
+  drawTilly(ctx, {
+    stride: scroll / 27,
+    grounded: y === 0,
+    vy: run.vy,
+    mood,
+    t: clock,
+    squash: Math.max(0, 1 - (clock - landedAt) / 0.16),
+  });
+  ctx.restore();
+
+  sparks = sparks.filter((s) => clock - s.born < s.life);
+  for (const s of sparks) {
+    const a = clock - s.born;
+    ctx.globalAlpha = 1 - a / s.life;
+    ctx.fillStyle = s.color;
+    ctx.save();
+    ctx.translate(s.x + s.vx * a, s.y + s.vy * a + 450 * a * a);
+    ctx.rotate(a * 5);
+    // A four-point sparkle
+    const r = s.size;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const q = i % 2 ? r * 0.4 : r;
+      ctx.lineTo(Math.cos((i * Math.PI) / 4) * q, Math.sin((i * Math.PI) / 4) * q);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+let last = performance.now();
+function frame(now: number): void {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  if (phase !== 'paused') {
+    clock += dt;
+    glow = Math.max(0, glow - dt / 4);
+    if (phase === 'playing') {
+      left += dt;
+      while (left >= STEP && phase === 'playing') {
+        left -= STEP;
+        for (const e of run.step(STEP)) handle(e);
+      }
+    }
+    // The ground moves a bit slower than the objects, so they really do roll toward her.
+    const target = phase === 'over' ? 0 : phase === 'menu' ? 230 : run.speed * 0.68;
+    pace += (target - pace) * Math.min(1, dt * (phase === 'over' ? 6 : 3));
+    scroll += pace * dt;
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+$('menuBest').textContent = save.best ? `Your best: ${plural(save.best)}` : '';
+setMuted(save.muted);
+resize();
+setPhase('menu');
+if (import.meta.env.DEV) Object.assign(window, { rolly: { run: () => run, phase: () => phase } });
+requestAnimationFrame(frame);
