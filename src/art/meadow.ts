@@ -17,6 +17,12 @@ interface Paintings {
   clouds: Sprite[];
   stormBank: Sprite;
   rainbow: Sprite;
+  green: Land;
+  /** The same land under snow. Shapes match exactly, so one can fade into the other. */
+  white: Land;
+}
+
+interface Land {
   hills: { far: Sprite; middle: Sprite; near: Sprite };
   trees: Sprite[];
   bushes: Sprite[];
@@ -193,6 +199,8 @@ function paintHills(seed: number, res: number, height: number, top: Rgb, bottom:
   });
 }
 
+const SNOW: Rgb = [250, 252, 255];
+
 interface Clump { x: number; y: number; r: number }
 
 /** Fills clumps with small leaves, dark underneath and sunlit on the upper right, where the sun is. */
@@ -298,7 +306,7 @@ function paintLeafyTree(seed: number, res: number, dark: Rgb, mid: Rgb, light: R
   });
 }
 
-function paintPine(seed: number, res: number): Sprite {
+function paintPine(seed: number, res: number, dark: Rgb, light: Rgb): Sprite {
   return paint(TREE.w, TREE.h, res, (c) => {
     const d = dice(seed);
     const x = TREE.w / 2;
@@ -316,7 +324,7 @@ function paintPine(seed: number, res: number): Sprite {
         const nx = x + side * reach * (0.85 + d() * 0.2);
         const ny = y + Math.abs(side) * reach * 0.24 + d() * 9;
         const sun = 0.42 + side * 0.32 + (d() - 0.5) * 0.5;
-        c.strokeStyle = css(mix([22, 58, 44], [112, 158, 92], Math.max(0, Math.min(1, sun))));
+        c.strokeStyle = css(mix(dark, light, Math.max(0, Math.min(1, sun))));
         c.lineWidth = 1.2 + d() * 1.1;
         c.beginPath();
         c.moveTo(nx, ny);
@@ -329,7 +337,7 @@ function paintPine(seed: number, res: number): Sprite {
 
 const BUSH = { w: 200, h: 112, foot: 100 };
 
-function paintBush(seed: number, res: number, bloom: Rgb | null): Sprite {
+function paintBush(seed: number, res: number, bloom: Rgb | null, snowy: boolean): Sprite {
   return paint(BUSH.w, BUSH.h, res, (c) => {
     const d = dice(seed);
     groundShade(c, BUSH.w / 2, BUSH.foot, 96);
@@ -339,7 +347,8 @@ function paintBush(seed: number, res: number, bloom: Rgb | null): Sprite {
       const r = 17 + swell * 9 + d() * 5;
       return { x: 32 + k * 136, y: Math.min(BUSH.foot - r * 0.75, BUSH.foot - 14 - swell * (18 + d() * 26)), r };
     }).sort((p, q) => p.y - q.y);
-    leaves(c, d, clumps, 170, 3.7, [32, 66, 36], [80, 128, 58], [168, 196, 98]);
+    if (snowy) leaves(c, d, clumps, 170, 3.7, [62, 92, 82], [168, 190, 196], SNOW);
+    else leaves(c, d, clumps, 170, 3.7, [32, 66, 36], [80, 128, 58], [168, 196, 98]);
     if (!bloom) return;
     for (let i = 0; i < 30; i++) {
       const k = clumps[Math.floor(d() * clumps.length)];
@@ -443,14 +452,79 @@ function paintField(depth: number, res: number): Sprite {
   });
 }
 
+/** Snow with soft drifts, icy patches that shine, and a few blades of grass poking through. */
+function paintSnowField(depth: number, res: number): Sprite {
+  const w = 1400;
+  const h = depth + FRINGE;
+  return paint(w, h, res, (c) => {
+    const d = dice(91);
+    const around = (x: number, draw: (x: number) => void) => [-w, 0, w].forEach((o) => draw(x + o));
+    const g = c.createLinearGradient(0, FRINGE, 0, h);
+    g.addColorStop(0, '#f4f8fd');
+    g.addColorStop(0.5, '#e2ebf6');
+    g.addColorStop(1, '#c3d3e8');
+    c.fillStyle = g;
+    c.fillRect(0, FRINGE - 3, w, h);
+    for (let i = 0; i < 90; i++) {
+      const x = d() * w;
+      const y = FRINGE + 18 + d() * depth;
+      const r = 50 + d() * 110;
+      const lit = i % 2 === 0;
+      around(x, (ax) => {
+        c.save();
+        c.beginPath();
+        c.rect(0, FRINGE - 3, w, h);
+        c.clip();
+        c.translate(ax, y);
+        c.scale(1, 0.16);
+        puff(c, 0, 0, r, lit ? [255, 255, 255] : [150, 176, 212], lit ? 0.8 : 0.34);
+        c.restore();
+      });
+    }
+    // Ice: flat, bluish and shiny, so the ground looks as slippery as it is.
+    for (let i = 0; i < 13; i++) {
+      const x = ((i + d() * 0.6) / 13) * w;
+      const y = FRINGE + 10 + (i % 3 === 0 ? d() * 8 : d() * depth * 0.8);
+      const r = 34 + d() * 42;
+      around(x, (ax) => {
+        c.fillStyle = 'rgba(160,202,236,0.6)';
+        c.beginPath();
+        c.ellipse(ax, y, r, r * 0.13, 0, 0, TAU);
+        c.fill();
+        c.strokeStyle = 'rgba(255,255,255,0.95)';
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.moveTo(ax - r * 0.55, y - 1);
+        c.lineTo(ax - r * 0.05, y - 2);
+        c.moveTo(ax + r * 0.12, y + 1.5);
+        c.lineTo(ax + r * 0.38, y + 1);
+        c.stroke();
+      });
+    }
+    for (let i = 0; i < 90; i++) {
+      const x = d() * w;
+      const k = d();
+      const y = FRINGE + 2 + k * depth;
+      c.fillStyle = css(mix([122, 138, 92], [176, 178, 128], d()), 0.85);
+      for (let n = 0; n < 4; n++) around(x + n * 3, (ax) => blade(c, ax, y, (7 + k * 13) * (0.6 + d() * 0.6), (d() - 0.4) * 10, 0.8 + k));
+    }
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = `rgba(255,255,255,${0.5 + d() * 0.5})`;
+      c.beginPath();
+      c.arc(d() * w, FRINGE + d() * depth, 0.7 + d() * 1.1, 0, TAU);
+      c.fill();
+    }
+  });
+}
+
 /** Tall, dark, out-of-focus grass right in front of the viewer, along the bottom edge. */
-function paintFront(res: number): Sprite {
+function paintFront(res: number, dark: Rgb, light: Rgb): Sprite {
   const w = 1300;
   return paint(w, 64, res * 0.4, (c) => {
     const d = dice(31);
     for (let i = 0; i < 420; i++) {
       const x = d() * w;
-      c.fillStyle = css(mix([26, 58, 24], [74, 112, 42], d()), 0.9);
+      c.fillStyle = css(mix(dark, light, d()), 0.9);
       const tall = 20 + d() * 38;
       const lean = (d() - 0.4) * 28;
       for (const wrap of [-w, 0, w]) blade(c, x + wrap, 66, tall, lean, 3);
@@ -472,22 +546,42 @@ export function paintMeadow(v: View, res: number): void {
     clouds: [11, 23, 37, 58].map((s) => paintCloud(s, 1, [176, 196, 219], [255, 255, 255], [255, 252, 242])),
     stormBank: paintStormBank(),
     rainbow: paintRainbow(1),
-    hills: {
-      far: paintHills(5, 1, 90, [150, 178, 196], [186, 206, 204], 0),
-      middle: paintHills(9, 1, 62, [128, 164, 134], [160, 188, 142], 1),
-      near: paintHills(14, 1, 34, [134, 168, 88], [128, 160, 76], 0.45),
+    green: {
+      hills: {
+        far: paintHills(5, 1, 90, [150, 178, 196], [186, 206, 204], 0),
+        middle: paintHills(9, 1, 62, [128, 164, 134], [160, 188, 142], 1),
+        near: paintHills(14, 1, 34, [134, 168, 88], [128, 160, 76], 0.45),
+      },
+      trees: [
+        paintLeafyTree(3, sharp, [30, 62, 32], [82, 128, 54], [176, 200, 98], false),
+        paintPine(8, sharp, [22, 58, 44], [112, 158, 92]),
+        paintLeafyTree(17, sharp, [36, 66, 30], [92, 134, 52], [186, 204, 100], true),
+        paintLeafyTree(29, sharp, [134, 74, 92], [222, 150, 170], [252, 218, 226], false),
+        paintLeafyTree(41, sharp, [40, 74, 32], [106, 146, 58], [200, 212, 112], false),
+        paintPine(52, sharp, [22, 58, 44], [112, 158, 92]),
+      ],
+      bushes: ([[4, null], [13, [236, 130, 164]], [26, [246, 240, 226]], [35, null]] as [number, Rgb | null][]).map(([s, bloom]) => paintBush(s, sharp, bloom, false)),
+      field: paintField(depth, sharp),
+      front: paintFront(sharp, [26, 58, 24], [74, 112, 42]),
     },
-    trees: [
-      paintLeafyTree(3, sharp, [30, 62, 32], [82, 128, 54], [176, 200, 98], false),
-      paintPine(8, sharp),
-      paintLeafyTree(17, sharp, [36, 66, 30], [92, 134, 52], [186, 204, 100], true),
-      paintLeafyTree(29, sharp, [134, 74, 92], [222, 150, 170], [252, 218, 226], false),
-      paintLeafyTree(41, sharp, [40, 74, 32], [106, 146, 58], [200, 212, 112], false),
-      paintPine(52, sharp),
-    ],
-    bushes: [paintBush(4, sharp, null), paintBush(13, sharp, [236, 130, 164]), paintBush(26, sharp, [246, 240, 226]), paintBush(35, sharp, null)],
-    field: paintField(depth, sharp),
-    front: paintFront(sharp),
+    white: {
+      hills: {
+        far: paintHills(5, 1, 90, [206, 218, 234], [222, 230, 240], 0),
+        middle: paintHills(9, 1, 62, [226, 234, 243], [206, 218, 230], 1),
+        near: paintHills(14, 1, 34, [242, 246, 251], [214, 225, 238], 0.45),
+      },
+      trees: [
+        paintLeafyTree(3, sharp, [58, 88, 72], [164, 186, 190], SNOW, false),
+        paintPine(8, sharp, [34, 72, 62], SNOW),
+        paintLeafyTree(17, sharp, [60, 90, 70], [168, 188, 190], SNOW, true),
+        paintLeafyTree(29, sharp, [136, 92, 112], [224, 188, 204], SNOW, false),
+        paintLeafyTree(41, sharp, [62, 94, 74], [172, 192, 194], SNOW, false),
+        paintPine(52, sharp, [34, 72, 62], SNOW),
+      ],
+      bushes: [4, 13, 26, 35].map((s) => paintBush(s, sharp, null, true)),
+      field: paintSnowField(depth, sharp),
+      front: paintFront(sharp, [150, 172, 200], [236, 242, 250]),
+    },
   };
 }
 
@@ -500,10 +594,18 @@ function stand(c: C, s: Sprite, x: number, foot: number, y: number, k: number, f
 }
 
 /** Everything behind Boo. `scroll` is how far she has run; `glow` (0 to 1) brightens the rainbows,
- * and `storm` (0 to 1) brings in the bad weather. */
-export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: number, storm: number, bolt: Bolt): void {
+ * and `storm` and `snow` (0 to 1) bring in the bad weather. */
+export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: number, storm: number, snow: number, bolt: Bolt): void {
   if (!art) return;
   const a = art;
+  /** Draws a piece of land green, snowy, or partway between the two. */
+  const land = (draw: (l: Land) => void) => {
+    if (snow < 1) draw(a.green);
+    if (snow <= 0) return;
+    c.globalAlpha = snow;
+    draw(a.white);
+    c.globalAlpha = 1;
+  };
   const sky = c.createLinearGradient(0, 0, 0, v.ground);
   sky.addColorStop(0, '#3f8fd0');
   sky.addColorStop(0.45, '#86bfe6');
@@ -512,6 +614,15 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   c.fillStyle = sky;
   c.fillRect(0, 0, v.w, v.ground + 10);
 
+  if (snow > 0) {
+    const pale = c.createLinearGradient(0, 0, 0, v.ground);
+    pale.addColorStop(0, '#9fb4cc');
+    pale.addColorStop(0.6, '#cad7e5');
+    pale.addColorStop(1, '#eef2f6');
+    c.globalAlpha = snow;
+    c.fillStyle = pale;
+    c.fillRect(0, 0, v.w, v.ground + 10);
+  }
   if (storm > 0) {
     const dark = c.createLinearGradient(0, 0, 0, v.ground);
     dark.addColorStop(0, '#39455a');
@@ -522,7 +633,7 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
     c.fillRect(0, 0, v.w, v.ground + 10);
   }
   // The sun and rainbows fade behind the storm, and come back after it.
-  const clear = 1 - storm;
+  const clear = Math.min(1 - storm, 1 - snow * 0.85);
   c.globalAlpha = clear;
   const sx = v.w * 0.84;
   const sy = Math.max(105, v.ground * 0.2);
@@ -558,28 +669,28 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   }
   c.globalAlpha = 1;
 
-  tile(c, a.hills.far, v.w, scroll * 0.07, v.ground - 158);
-  tile(c, a.hills.middle, v.w, scroll * 0.16, v.ground - 112);
+  land((l) => tile(c, l.hills.far, v.w, scroll * 0.07, v.ground - 158));
+  land((l) => tile(c, l.hills.middle, v.w, scroll * 0.16, v.ground - 112));
   // Morning haze settles between the hills and the field.
   const haze = c.createLinearGradient(0, v.ground - 100, 0, v.ground);
   haze.addColorStop(0, 'rgba(240,240,222,0)');
   haze.addColorStop(1, 'rgba(240,240,222,0.5)');
   c.fillStyle = haze;
   c.fillRect(0, v.ground - 100, v.w, 100);
-  tile(c, a.hills.near, v.w, scroll * 0.3, v.ground - 58);
+  land((l) => tile(c, l.hills.near, v.w, scroll * 0.3, v.ground - 58));
 
   strip(v.w, scroll * 0.38, 250, 190, (i, x) => {
     if (rnd(i, 6) > 0.8) return;
-    const s = a.trees[Math.floor(rnd(i, 9) * a.trees.length)];
-    stand(c, s, x + rnd(i, 7) * 120, TREE.foot, v.ground - 4, 0.72 + rnd(i, 8) * 0.42, rnd(i, 23) > 0.5);
+    const kind = Math.floor(rnd(i, 9) * a.green.trees.length);
+    land((l) => stand(c, l.trees[kind], x + rnd(i, 7) * 120, TREE.foot, v.ground - 4, 0.72 + rnd(i, 8) * 0.42, rnd(i, 23) > 0.5));
   });
   strip(v.w, scroll * 0.62, 290, 130, (i, x) => {
     if (rnd(i, 10) > 0.68) return;
-    const s = a.bushes[Math.floor(rnd(i, 13) * a.bushes.length)];
-    stand(c, s, x + rnd(i, 11) * 140, BUSH.foot, v.ground + 3, 0.68 + rnd(i, 12) * 0.38, rnd(i, 24) > 0.5);
+    const kind = Math.floor(rnd(i, 13) * a.green.bushes.length);
+    land((l) => stand(c, l.bushes[kind], x + rnd(i, 11) * 140, BUSH.foot, v.ground + 3, 0.68 + rnd(i, 12) * 0.38, rnd(i, 24) > 0.5));
   });
 
-  tile(c, a.field, v.w, scroll, v.ground - FRINGE);
+  land((l) => tile(c, l.field, v.w, scroll, v.ground - FRINGE));
   if (storm > 0) {
     // Shade over the scenery only, so Boo and the objects stay easy to see.
     c.fillStyle = `rgba(28,40,62,${0.42 * storm})`;
@@ -665,6 +776,30 @@ export function drawRain(c: C, v: View, t: number, storm: number): void {
 }
 
 /** Blurry grass nearest the viewer, drawn after Boo and the objects. It stays below them. */
-export function drawFront(c: C, v: View, scroll: number): void {
-  if (art) tile(c, art.front, v.w, scroll * 1.35, v.h - 50);
+export function drawFront(c: C, v: View, scroll: number, snow: number): void {
+  if (!art) return;
+  if (snow < 1) tile(c, art.green.front, v.w, scroll * 1.35, v.h - 50);
+  c.globalAlpha = snow;
+  if (snow > 0) tile(c, art.white.front, v.w, scroll * 1.35, v.h - 50);
+  c.globalAlpha = 1;
+}
+
+/** Falling flakes, drawn in front of everything. The near ones are bigger and quicker. */
+export function drawSnow(c: C, v: View, t: number, scroll: number, snow: number): void {
+  if (snow <= 0) return;
+  c.fillStyle = '#ffffff';
+  for (const [salt, size, speed, share, alpha] of [[91, 1.7, 60, 9, 0.75], [95, 2.8, 95, 14, 0.9], [99, 4.6, 150, 38, 0.8]]) {
+    c.globalAlpha = alpha * snow;
+    c.beginPath();
+    for (let i = 0; i < v.w / share; i++) {
+      const sway = Math.sin(t * (0.8 + rnd(i, salt)) + i) * 16;
+      const x = wrap(rnd(i, salt + 1) * 5000 - t * speed * 0.5 - scroll * size * 0.12 + sway, v.w + 20) - 10;
+      const y = wrap(rnd(i, salt + 2) * 3000 + t * speed * (0.8 + rnd(i, salt + 3) * 0.4), v.h + 20) - 10;
+      const r = size * (0.7 + rnd(i, salt + 3) * 0.6);
+      c.moveTo(x + r, y);
+      c.arc(x, y, r, 0, TAU);
+    }
+    c.fill();
+  }
+  c.globalAlpha = 1;
 }

@@ -102,6 +102,13 @@ class Sfx {
     this.noise(0.12, 0.25, 900);
   }
 
+  /** A cartoon whoops and a soft thud in the snow. */
+  slip(): void {
+    this.tone(620, 0.26, 'sine', 0.24, 0, 1250);
+    this.tone(900, 0.24, 'sine', 0.2, 0.16, 190);
+    this.noise(0.25, 0.35, 420);
+  }
+
   slide(): void {
     this.tone(900, 0.32, 'sine', 0.2, 0, 240);
     this.noise(0.5, 0.22, 2200);

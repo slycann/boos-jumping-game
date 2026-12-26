@@ -1,5 +1,5 @@
 import './styles.css';
-import { drawFront, drawMeadow, drawRain, paintMeadow, type View } from './art/meadow';
+import { drawFront, drawMeadow, drawRain, drawSnow, paintMeadow, type View } from './art/meadow';
 import { drawDirt, drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
@@ -41,8 +41,9 @@ let hinted = false;
 const noticed = new Set<number>();
 let overAt = 0;
 let glow = 0;
-/** The storm as it is shown. It also clears away after the game ends. */
+/** The weather as it is shown. It also clears away after the game ends. */
 let storm = 0;
+let snow = 0;
 let bolt = { at: 0.5, seed: 1, struck: -9 };
 let nextBolt = 0;
 let left = 0;
@@ -92,7 +93,7 @@ function setPhase(next: Phase): void {
   for (const p of ['menu', 'help', 'paused', 'over']) $(p).hidden = p !== next;
   $('hud').hidden = atHome();
   if (next !== 'playing') sfx.rain(0);
-  if (next === 'over' || atHome()) document.body.classList.remove('stormy');
+  if (next === 'over' || atHome()) document.body.classList.remove('stormy', 'snowy');
 }
 
 const atHome = () => phase === 'menu' || phase === 'help';
@@ -140,7 +141,7 @@ function start(): void {
   sparks = [];
   left = 0;
   landedAt = bumpedAt = doubledAt = -9;
-  storm = 0;
+  storm = snow = 0;
   showHud();
   setPhase('playing');
 }
@@ -204,8 +205,16 @@ function handle(e: RunEvent): void {
     sfx.knock();
     burst(x + 45, view.ground - e.roller.r - hopHeight(e.roller, run.t), 22, 420);
     announce('Knock out!');
-  } else if (e.type === 'storm') {
-    if (e.coming) {
+  } else if (e.type === 'slip') {
+    sfx.slip();
+    announce('Slip!');
+    for (let i = 0; i < 16; i++) {
+      sparks.push({ x: x + (Math.random() - 0.5) * 50, y: view.ground, vx: (Math.random() - 0.5) * 300, vy: -90 - Math.random() * 190, born: clock, life: 0.5, color: i % 3 ? '#ffffff' : '#cfe0f2', size: 5 + Math.random() * 5 });
+    }
+  } else if (e.type === 'weather') {
+    if (e.kind === 'snow') {
+      announce(e.coming ? 'Snow!' : 'It’s melting!');
+    } else if (e.coming) {
       announce('Storm!');
       sfx.thunder();
       nextBolt = clock + 1.6;
@@ -358,8 +367,9 @@ function drawRollers(x0: number): void {
 
 function draw(): void {
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-  const weather = atHome() ? 0 : storm;
-  drawMeadow(ctx, view, scroll, clock, glow, weather, { at: bolt.at, seed: bolt.seed, age: clock - bolt.struck });
+  const rain = atHome() ? 0 : storm;
+  const flakes = atHome() ? 0 : snow;
+  drawMeadow(ctx, view, scroll, clock, glow, rain, flakes, { at: bolt.at, seed: bolt.seed, age: clock - bolt.struck });
   const x = booX();
   if (!atHome()) drawRollers(x);
 
@@ -372,7 +382,7 @@ function draw(): void {
   const flashing = !atHome() && !run.over && run.safe && Math.floor(run.t * 12) % 2 === 1;
   let mood: Mood = 'happy';
   if (phase === 'over') mood = clock - overAt < 0.8 ? 'ouch' : 'rest';
-  else if (!atHome() && clock - bumpedAt < 0.6) mood = 'ouch';
+  else if (!atHome() && (run.down || clock - bumpedAt < 0.6)) mood = 'ouch';
   ctx.save();
   ctx.globalAlpha = flashing ? 0.4 : 1;
   ctx.translate(x, view.ground + 2 - y);
@@ -380,6 +390,7 @@ function draw(): void {
     stride: scroll / 27,
     grounded: y === 0,
     sliding: !atHome() && !run.over && run.sliding,
+    fallen: atHome() || run.over ? 0 : fallen(),
     vy: run.vy,
     mood,
     t: clock,
@@ -388,8 +399,9 @@ function draw(): void {
   });
   ctx.restore();
 
-  drawFront(ctx, view, scroll);
-  drawRain(ctx, view, clock, weather);
+  drawFront(ctx, view, scroll, flakes);
+  drawRain(ctx, view, clock, rain);
+  drawSnow(ctx, view, clock, scroll, flakes);
 
   sparks = sparks.filter((s) => clock - s.born < s.life);
   for (const s of sparks) {
@@ -418,12 +430,22 @@ const GRASS = ['#a9c95c', '#7fa544', '#5d8a36', '#e9e2b8'];
 function kickUpGrass(dt: number): void {
   if (Math.random() > dt * 70) return;
   const back = Math.random();
-  sparks.push({ x: booX() - 20 - back * 30, y: view.ground, vx: -140 - back * 260, vy: -110 - Math.random() * 190, born: clock, life: 0.45, color: GRASS[Math.floor(Math.random() * GRASS.length)], size: 4 + Math.random() * 4 });
+  sparks.push({ x: booX() - 20 - back * 30, y: view.ground, vx: -140 - back * 260, vy: -110 - Math.random() * 190, born: clock, life: 0.45, color: snow > 0.5 ? '#ffffff' : GRASS[Math.floor(Math.random() * GRASS.length)], size: 4 + Math.random() * 4 });
 }
 
-function showStorm(): void {
+/** How far over she is after a slip: down fast, a moment on her back, then up again. */
+function fallen(): number {
+  if (!run.down) return 0;
+  const since = run.t - run.slippedAt;
+  return Math.min(1, since / 0.13, (CONFIG.snow.down - since) / 0.16);
+}
+
+function showWeather(): void {
   storm = run.storm;
-  sfx.rain(storm);
+  snow = run.snow;
+  // Snow gets a faint, hushed wind instead of rain.
+  sfx.rain(Math.max(storm, snow * 0.22));
+  document.body.classList.toggle('snowy', snow > 0.3);
   document.body.classList.toggle('stormy', storm > 0.3);
   if (storm > 0.9 && clock > nextBolt) {
     // Several seconds apart, so the sky never flashes quickly.
@@ -467,7 +489,7 @@ function frame(now: number): void {
     glow = Math.max(0, glow - dt / 4);
     if (phase === 'playing' && !holding) {
       hintAndBounce(dt * run.pace);
-      showStorm();
+      showWeather();
       if (run.sliding && run.grounded) kickUpGrass(dt);
       left += dt;
       while (left >= STEP && phase === 'playing') {
@@ -475,7 +497,10 @@ function frame(now: number): void {
         for (const e of run.step(STEP)) handle(e);
       }
     }
-    if (phase === 'over') storm = Math.max(0, storm - dt / 1.5);
+    if (phase === 'over') {
+      storm = Math.max(0, storm - dt / 1.5);
+      snow = Math.max(0, snow - dt / 1.5);
+    }
     // The ground moves a bit slower than the objects, so they really do roll toward her.
     const target = phase === 'over' || holding ? 0 : atHome() ? 230 : run.speed * run.pace * 0.68;
     pace += (target - pace) * Math.min(1, dt * (phase === 'over' || holding ? 6 : 3));

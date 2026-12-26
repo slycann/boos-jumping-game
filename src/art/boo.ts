@@ -16,6 +16,8 @@ export interface Pose {
   flip: number;
   /** Feet first, leaning back. */
   sliding: boolean;
+  /** 0 (on her feet) to 1 (flat on her back after a slip). */
+  fallen: number;
 }
 
 const INK = '#5b3a4a';
@@ -160,12 +162,18 @@ export function drawBoo(c: C, p: Pose): void {
   c.lineCap = 'round';
   c.lineJoin = 'round';
   const resting = p.mood === 'rest';
-  const run = p.grounded && !resting && !p.sliding;
+  const tipped = p.sliding || p.fallen > 0;
+  const run = p.grounded && !resting && !tipped;
   const bob = run ? Math.abs(Math.sin(p.stride)) * 5 : 0;
   if (p.sliding) {
     // Tips her back around her hips, which sit just above the grass.
     c.translate(-8, -27);
     c.rotate(-0.95);
+    c.translate(0, 34);
+  } else if (p.fallen > 0) {
+    // Feet fly out from under her and she lands on her back.
+    c.translate(-14 * p.fallen, -34 + 10 * p.fallen);
+    c.rotate(-1.42 * p.fallen);
     c.translate(0, 34);
   } else if (!p.grounded) {
     c.translate(0, -50);
@@ -194,18 +202,18 @@ export function drawBoo(c: C, p: Pose): void {
   // Far leg and arm
   if (run) leg(c, 5, Math.sin(p.stride + Math.PI), Math.max(0, Math.cos(p.stride + Math.PI)) * 13, true);
   else if (resting) leg(c, 9, 0.7, 0, true);
-  else if (p.sliding) leg(c, 9, 0.75, 7, true);
+  else if (tipped) leg(c, 9, 0.75, 7, true);
   else leg(c, 6, 1.05, 13, true);
   const arm = run ? Math.sin(p.stride) : 0;
   c.save();
   c.translate(0, -bob);
-  if (p.grounded && !p.sliding) limb(c, [[10, -52], [18 - arm * 14, -38]], 9, '#ecd9bd');
+  if (p.grounded && !tipped) limb(c, [[10, -52], [18 - arm * 14, -38]], 9, '#ecd9bd');
   else limb(c, [[10, -54], [32, -70]], 9, '#ecd9bd');
   c.restore();
   // Near leg
   if (run) leg(c, -5, Math.sin(p.stride), Math.max(0, Math.cos(p.stride)) * 13, false);
   else if (resting) leg(c, -7, 0, 0, false);
-  else if (p.sliding) leg(c, -3, 0.1, 0, false);
+  else if (tipped) leg(c, -3, 0.1, 0, false);
   else leg(c, -6, -0.95, 7, false);
 
   c.translate(0, -bob);
@@ -235,7 +243,7 @@ export function drawBoo(c: C, p: Pose): void {
   button(c, 8, -46, 5, CORAL);
 
   // Near arm
-  if (p.grounded && !p.sliding) limb(c, [[-9, -53], [-10 + arm * 17, -36]], 9, FUR);
+  if (p.grounded && !tipped) limb(c, [[-9, -53], [-10 + arm * 17, -36]], 9, FUR);
   else limb(c, [[-9, -54], [-28, -70]], 9, FUR);
 
   // Head

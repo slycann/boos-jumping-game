@@ -18,7 +18,8 @@ A 2D side-scrolling web game. Boo, a patchwork toy kitten in yellow rain boots, 
 - Now and then (after 10 jumps) five small objects come in a tight row. Only a well-timed double jump carries Boo over all five.
 - Mushrooms and sunflowers (after 4 jumps) shoot out of the ground right in front of Boo. The dirt wiggles for a moment first. One jump clears them. Settings are in `CONFIG.rush` and `CONFIG.sprout`.
 - A third press in the air makes Boo dive and slide. For about half a second she knocks out anything she touches, and each knock-out counts as one jump. Then she takes a moment to get up, when she can be bumped. Settings are in `CONFIG.slide`.
-- Storms blow in at random (the first after 15 to 35 seconds) and last about 9 to 14 seconds. Everything moves 60% faster until they pass: objects, bounces, Boo and the ground. Jumps still cover the same distance, so nothing becomes impossible, just quicker. Settings are in `CONFIG.storm`.
+- Storms and snow come at random, one at a time (the first after 15 to 35 seconds). Storms last about 9 to 14 seconds. Everything moves 60% faster until they pass: objects, bounces, Boo and the ground. Jumps still cover the same distance, so nothing becomes impossible, just quicker. Settings are in `CONFIG.storm`.
+- Snow lasts about 8 to 12 seconds and makes the ground slick: each jump off the ground has a 39% chance of a slip and fall instead. Boo is down for 0.6 seconds, and an object that reaches her costs a heart as usual. Settings are in `CONFIG.snow`.
 - The home menu is always one press away. A game in progress waits there until you pick "Keep playing" or "New game".
 - Every 10 jumps the rainbows light up.
 

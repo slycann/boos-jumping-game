@@ -20,6 +20,8 @@ const FLIGHT_MIDDLE = 0.567;
 
 /** Plays by aiming the top of a jump (or double jump) at each object or pair, off by `error` seconds. */
 function play(run: Run, until: number, error = () => 0): RunEvent[] {
+  // Slipping is luck. These games check timing, so they leave it out.
+  run.slipChance = 0;
   const all: RunEvent[] = [];
   const aimed = new Set<number>();
   let presses: number[] = [];
@@ -225,33 +227,82 @@ describe('plants', () => {
   });
 });
 
-describe('storms', () => {
-  /** Runs without bumps and lists when each storm starts and clears, in real seconds. */
-  const weather = (seed: number, seconds: number) => {
+describe('weather', () => {
+  /** Runs without bumps and lists when each spell starts and clears, in real seconds. */
+  const watch = (seed: number, seconds: number) => {
     const run = new Run(seeded(seed));
     run.safeUntil = Infinity;
-    const log: { at: number; coming: boolean }[] = [];
+    const log: { at: number; kind: string; coming: boolean }[] = [];
+    let both = 0;
     for (let i = 0; i < seconds * 120; i++) {
-      for (const e of run.step(DT)) if (e.type === 'storm') log.push({ at: i * DT, coming: e.coming });
+      for (const e of run.step(DT)) if (e.type === 'weather') log.push({ at: i * DT, kind: e.kind, coming: e.coming });
+      both = Math.max(both, Math.min(run.storm, run.snow));
     }
+    expect(both).toBe(0);
     return log;
   };
 
-  it('come at random times, then pass, again and again', () => {
-    const { first, lasts, build } = CONFIG.storm;
+  it('brings storms and snow at random times, one at a time, again and again', () => {
+    const { first, build } = CONFIG.weather;
+    const kinds = new Set<string>();
     const starts = [11, 222, 3333, 44444].map((seed) => {
-      const log = weather(seed, 200);
+      const log = watch(seed, 200);
       expect(log.length).toBeGreaterThan(4);
-      log.forEach((e, i) => expect(e.coming).toBe(i % 2 === 0));
+      log.forEach((e, i) => {
+        expect(e.coming).toBe(i % 2 === 0);
+        if (!e.coming) expect(e.kind).toBe(log[i - 1].kind);
+        kinds.add(e.kind);
+      });
       expect(log[0].at).toBeGreaterThanOrEqual(first.min - 0.1);
       expect(log[0].at).toBeLessThanOrEqual(first.max + 0.1);
-      expect(log[1].at - log[0].at).toBeGreaterThanOrEqual(lasts.min + build - 0.1);
+      expect(log[1].at - log[0].at).toBeGreaterThanOrEqual(CONFIG.snow.lasts.min + build - 0.1);
       return Math.round(log[0].at * 10);
     });
     expect(new Set(starts).size).toBeGreaterThan(2);
+    expect(kinds).toEqual(new Set(['storm', 'snow']));
   });
 
-  it('make everything 60% faster at full strength', () => {
+  it('makes 39% of jumps slip in snow, and none on dry ground', () => {
+    const slips = (snow: number) => {
+      const run = new Run(seeded(77));
+      run.safeUntil = Infinity;
+      let count = 0;
+      for (let i = 0; i < 4000; i++) {
+        run.snow = snow;
+        run.jump();
+        // The weather clock is held still so only this test decides whether it snows.
+        Object.assign(run, { weatherIn: 1e9 });
+        if (run.step(DT).some((e) => e.type === 'slip')) count++;
+        while (!run.grounded || run.down) run.step(DT);
+      }
+      return count / 4000;
+    };
+    expect(slips(1)).toBeGreaterThan(0.36);
+    expect(slips(1)).toBeLessThan(0.42);
+    expect(slips(0)).toBe(0);
+  });
+
+  it('keeps Boo down after a slip, where an object costs one heart as usual', () => {
+    const run = new Run(seeded(1));
+    run.step(DT);
+    run.snow = 1;
+    run.slipChance = 1;
+    run.rollers = [{ id: 999, kind: 'ball', r: KINDS.ball.r, v: 430, arrive: 0.5, look: 0, hop: 0, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 }];
+    while (run.t < 0.2) run.step(DT);
+    run.jump();
+    expect(run.step(DT).map((e) => e.type)).toEqual(['slip']);
+    expect(run.down).toBe(true);
+    const events: RunEvent[] = [];
+    while (run.down) events.push(...run.step(DT));
+    expect(run.y).toBe(0);
+    expect(events.filter((e) => e.type === 'bump')).toHaveLength(1);
+    expect(run.lives).toBe(CONFIG.lives - 1);
+    run.slipChance = 0;
+    run.jump();
+    expect(run.step(DT).map((e) => e.type)).toEqual(['jump']);
+  });
+
+  it('makes everything 60% faster in a full storm', () => {
     const run = new Run(seeded(1));
     while (run.storm < 1) {
       run.safeUntil = Infinity;

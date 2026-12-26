@@ -57,17 +57,30 @@ export const CONFIG = {
   /** Extra seconds on both sides of a high bounce, because a double jump takes longer. */
   highHopRoom: 0.35,
 
-  /** Storms blow in at random. All times are real seconds. */
+  /** Storms and snow come at random, one at a time. All times here are real seconds. */
+  weather: {
+    /** Time before the first bad weather, and between spells of it. */
+    first: { min: 15, max: 35 },
+    between: { min: 22, max: 50 },
+    /** Time to build up, and to clear away again. */
+    build: 2.2,
+    /** How often it is snow. The rest are storms. */
+    snowChance: 0.5,
+  },
   storm: {
     /** Everything moves this much faster at full strength: objects, bounces, Boo and the ground. */
     faster: 0.6,
-    /** Time before the first storm, and between storms. */
-    first: { min: 15, max: 35 },
-    between: { min: 22, max: 50 },
     /** Time at full strength. */
     lasts: { min: 9, max: 14 },
-    /** Time to build up, and to clear away again. */
-    build: 2.2,
+  },
+  snow: {
+    lasts: { min: 8, max: 12 },
+    /** Chance that a jump from the slick ground turns into a slip. */
+    slipChance: 0.39,
+    /** Seconds she is down after a slip. Objects bump her as usual. */
+    down: 0.6,
+    /** Extra seconds between objects while it snows, so there is time to recover from a slip. */
+    room: 0.4,
   },
 
   /** Quiet time before the first object. */

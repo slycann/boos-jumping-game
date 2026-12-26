@@ -23,13 +23,16 @@ export interface Roller {
   hitAt: number;
 }
 
+export type Weather = 'storm' | 'snow';
+
 export type RunEvent =
   | { type: 'jump'; double: boolean }
   | { type: 'land' }
   | { type: 'slide' }
   | { type: 'sprout'; roller: Roller }
   | { type: 'knock'; roller: Roller }
-  | { type: 'storm'; coming: boolean }
+  | { type: 'weather'; kind: Weather; coming: boolean }
+  | { type: 'slip' }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
   | { type: 'bump'; roller: Roller; lives: number }
   | { type: 'over' };
@@ -58,6 +61,12 @@ export class Run {
   t = 0;
   /** Strength of the storm, from 0 (clear) to 1. */
   storm = 0;
+  /** How snowy it is, from 0 to 1. The ground is slick from halfway. */
+  snow = 0;
+  slipChance: number = CONFIG.snow.slipChance;
+  /** When she last slipped, and when she is back on her feet. */
+  slippedAt = -9;
+  private downUntil = -1;
   /** Height of her feet above the grass. */
   y = 0;
   vy = 0;
@@ -79,14 +88,15 @@ export class Run {
   private nextId = 1;
   private hadHighHop = false;
   private hadRush = false;
-  private stormy = false;
-  /** Real seconds until the storm starts, or starts to clear. */
+  private weather: Weather = 'storm';
+  private badWeather = false;
+  /** Real seconds until the weather turns, or starts to clear. */
   private weatherIn: number;
   private events: RunEvent[] = [];
 
   /** `reach` is the distance from Boo to where objects appear, so small screens get a gentler top speed. */
   constructor(private random: () => number = Math.random, public reach = 1200) {
-    this.weatherIn = this.between(CONFIG.storm.first);
+    this.weatherIn = this.between(CONFIG.weather.first);
   }
 
   get speed(): number {
@@ -104,7 +114,12 @@ export class Run {
   }
 
   get gettingUp(): boolean {
-    return !this.sliding && this.t < this.upAt;
+    return !this.sliding && !this.down && this.t < this.upAt;
+  }
+
+  /** Flat on her back after a slip. */
+  get down(): boolean {
+    return this.t < this.downUntil;
   }
 
   /** How fast everything moves compared with clear weather. */
@@ -139,18 +154,27 @@ export class Run {
   }
 
   private changeWeather(seconds: number): void {
-    const { build, lasts, between } = CONFIG.storm;
-    const change = seconds / build;
-    this.storm = Math.max(0, Math.min(1, this.storm + (this.stormy ? change : -change)));
+    const { build, between, snowChance } = CONFIG.weather;
+    const toward = (level: number, on: boolean) => Math.max(0, Math.min(1, level + (on ? seconds : -seconds) / build));
+    this.storm = toward(this.storm, this.badWeather && this.weather === 'storm');
+    this.snow = toward(this.snow, this.badWeather && this.weather === 'snow');
     this.weatherIn -= seconds;
     if (this.weatherIn > 0) return;
-    this.stormy = !this.stormy;
-    this.weatherIn = build + this.between(this.stormy ? lasts : between);
-    this.events.push({ type: 'storm', coming: this.stormy });
+    this.badWeather = !this.badWeather;
+    if (this.badWeather) this.weather = this.random() < snowChance ? 'snow' : 'storm';
+    this.weatherIn = build + this.between(this.badWeather ? CONFIG[this.weather].lasts : between);
+    this.events.push({ type: 'weather', kind: this.weather, coming: this.badWeather });
   }
 
   private moveBoo(dt: number): void {
-    if (this.grounded && this.t >= this.upAt && this.t <= this.wantJumpUntil) {
+    const wants = this.t <= this.wantJumpUntil;
+    if (this.grounded && this.t >= this.upAt && wants && this.snow >= 0.5 && this.random() < this.slipChance) {
+      this.wantJumpUntil = -1;
+      this.slippedAt = this.t;
+      this.downUntil = this.t + CONFIG.snow.down;
+      this.upAt = this.downUntil;
+      this.events.push({ type: 'slip' });
+    } else if (this.grounded && this.t >= this.upAt && wants) {
       this.vy = CONFIG.jumpSpeed;
       this.grounded = false;
       this.canDouble = true;
@@ -210,7 +234,7 @@ export class Run {
     const k = Math.min(1, this.score / CONFIG.gapRampJumps);
     const min = lerp(CONFIG.gapStart.min, CONFIG.gapHard.min, k);
     const max = lerp(CONFIG.gapStart.max, CONFIG.gapHard.max, k);
-    return lerp(min, max, this.random());
+    return lerp(min, max, this.random()) + (this.badWeather && this.weather === 'snow' ? CONFIG.snow.room : 0);
   }
 
   /** Now and then, a row of five or a plant takes the next spot. */
