@@ -116,6 +116,46 @@ describe('high bouncers', () => {
   });
 });
 
+describe('storms', () => {
+  /** Runs without bumps and lists when each storm starts and clears, in real seconds. */
+  const weather = (seed: number, seconds: number) => {
+    const run = new Run(seeded(seed));
+    run.safeUntil = Infinity;
+    const log: { at: number; coming: boolean }[] = [];
+    for (let i = 0; i < seconds * 120; i++) {
+      for (const e of run.step(DT)) if (e.type === 'storm') log.push({ at: i * DT, coming: e.coming });
+    }
+    return log;
+  };
+
+  it('come at random times, then pass, again and again', () => {
+    const { first, lasts, build } = CONFIG.storm;
+    const starts = [11, 222, 3333, 44444].map((seed) => {
+      const log = weather(seed, 200);
+      expect(log.length).toBeGreaterThan(4);
+      log.forEach((e, i) => expect(e.coming).toBe(i % 2 === 0));
+      expect(log[0].at).toBeGreaterThanOrEqual(first.min - 0.1);
+      expect(log[0].at).toBeLessThanOrEqual(first.max + 0.1);
+      expect(log[1].at - log[0].at).toBeGreaterThanOrEqual(lasts.min + build - 0.1);
+      return Math.round(log[0].at * 10);
+    });
+    expect(new Set(starts).size).toBeGreaterThan(2);
+  });
+
+  it('make everything 60% faster at full strength', () => {
+    const run = new Run(seeded(1));
+    while (run.storm < 1) {
+      run.safeUntil = Infinity;
+      run.step(DT);
+    }
+    const o = run.rollers.find((r) => r.state === 'coming')!;
+    const before = { t: run.t, d: run.distance(o) };
+    run.step(DT);
+    expect(run.t - before.t).toBeCloseTo(DT * 1.6);
+    expect(before.d - run.distance(o)).toBeCloseTo(o.v * DT * 1.6);
+  });
+});
+
 describe('a game', () => {
   it('ends after three bumps when nobody jumps', () => {
     const run = new Run(seeded(2));

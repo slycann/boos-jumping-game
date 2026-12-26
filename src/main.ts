@@ -1,5 +1,5 @@
 import './styles.css';
-import { drawFront, drawMeadow, paintMeadow, type View } from './art/meadow';
+import { drawFront, drawMeadow, drawRain, paintMeadow, type View } from './art/meadow';
 import { drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
@@ -39,6 +39,10 @@ let holdUntil = 0;
 let hinted = false;
 let overAt = 0;
 let glow = 0;
+/** The storm as it is shown. It also clears away after the game ends. */
+let storm = 0;
+let bolt = { at: 0.5, seed: 1, struck: -9 };
+let nextBolt = 0;
 let left = 0;
 let sparks: Spark[] = [];
 let firstPaint = true;
@@ -85,6 +89,8 @@ function setPhase(next: Phase): void {
   document.body.dataset.phase = next;
   for (const p of ['menu', 'help', 'paused', 'over']) $(p).hidden = p !== next;
   $('hud').hidden = atHome();
+  if (next !== 'playing') sfx.rain(0);
+  if (next === 'over' || atHome()) document.body.classList.remove('stormy');
 }
 
 const atHome = () => phase === 'menu' || phase === 'help';
@@ -131,6 +137,7 @@ function start(): void {
   sparks = [];
   left = 0;
   landedAt = bumpedAt = doubledAt = -9;
+  storm = 0;
   showHud();
   setPhase('playing');
 }
@@ -181,6 +188,14 @@ function handle(e: RunEvent): void {
     bumpedAt = clock;
     sfx.bump();
     showHud();
+  } else if (e.type === 'storm') {
+    if (e.coming) {
+      announce('Storm!');
+      sfx.thunder();
+      nextBolt = clock + 1.6;
+    } else {
+      announce('Clearing up!');
+    }
   } else {
     finish();
   }
@@ -292,7 +307,8 @@ function drawRollers(x0: number): void {
 
 function draw(): void {
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-  drawMeadow(ctx, view, scroll, clock, glow);
+  const weather = atHome() ? 0 : storm;
+  drawMeadow(ctx, view, scroll, clock, glow, weather, { at: bolt.at, seed: bolt.seed, age: clock - bolt.struck });
   const x = booX();
   if (!atHome()) drawRollers(x);
 
@@ -316,11 +332,12 @@ function draw(): void {
     mood,
     t: clock,
     squash: Math.max(0, 1 - (clock - landedAt) / 0.16),
-    flip: Math.min(1, (clock - doubledAt) / 0.42),
+    flip: Math.min(1, ((clock - doubledAt) * run.pace) / 0.42),
   });
   ctx.restore();
 
   drawFront(ctx, view, scroll);
+  drawRain(ctx, view, clock, weather);
 
   sparks = sparks.filter((s) => clock - s.born < s.life);
   for (const s of sparks) {
@@ -341,6 +358,18 @@ function draw(): void {
     ctx.restore();
   }
   ctx.globalAlpha = 1;
+}
+
+function showStorm(): void {
+  storm = run.storm;
+  sfx.rain(storm);
+  document.body.classList.toggle('stormy', storm > 0.3);
+  if (storm > 0.9 && clock > nextBolt) {
+    // Several seconds apart, so the sky never flashes quickly.
+    bolt = { at: 0.3 + Math.random() * 0.6, seed: Math.floor(Math.random() * 1e6), struck: clock };
+    nextBolt = clock + 3.5 + Math.random() * 3;
+    sfx.thunder();
+  }
 }
 
 /** Shows how to clear the first high bouncer, and plays a boing each time one lands nearby. */
@@ -367,15 +396,17 @@ function frame(now: number): void {
     clock += dt;
     glow = Math.max(0, glow - dt / 4);
     if (phase === 'playing' && !holding) {
-      hintAndBounce(dt);
+      hintAndBounce(dt * run.pace);
+      showStorm();
       left += dt;
       while (left >= STEP && phase === 'playing') {
         left -= STEP;
         for (const e of run.step(STEP)) handle(e);
       }
     }
+    if (phase === 'over') storm = Math.max(0, storm - dt / 1.5);
     // The ground moves a bit slower than the objects, so they really do roll toward her.
-    const target = phase === 'over' || holding ? 0 : atHome() ? 230 : run.speed * 0.68;
+    const target = phase === 'over' || holding ? 0 : atHome() ? 230 : run.speed * run.pace * 0.68;
     pace += (target - pace) * Math.min(1, dt * (phase === 'over' || holding ? 6 : 3));
     scroll += pace * dt;
   }

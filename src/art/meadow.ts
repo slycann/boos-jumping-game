@@ -15,6 +15,7 @@ export interface View {
 interface Sprite { img: HTMLCanvasElement; w: number; h: number }
 interface Paintings {
   clouds: Sprite[];
+  stormBank: Sprite;
   rainbow: Sprite;
   hills: { far: Sprite; middle: Sprite; near: Sprite };
   trees: Sprite[];
@@ -70,7 +71,7 @@ function puff(c: C, x: number, y: number, r: number, color: Rgb, alpha: number):
   c.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-function paintCloud(seed: number, res: number): Sprite {
+function paintCloud(seed: number, res: number, under: Rgb, body: Rgb, top: Rgb): Sprite {
   return paint(360, 170, res, (c) => {
     const d = dice(seed);
     const lumps = Array.from({ length: 11 }, (_, i) => {
@@ -78,15 +79,32 @@ function paintCloud(seed: number, res: number): Sprite {
       const swell = Math.sin(k * Math.PI);
       return { x: 60 + k * 240, y: 112 - swell * (18 + d() * 34), r: 24 + swell * 30 + d() * 12 };
     });
-    for (const l of lumps) puff(c, l.x, l.y + 14, l.r * 1.15, [176, 196, 219], 0.75);
+    for (const l of lumps) puff(c, l.x, l.y + 14, l.r * 1.15, under, 0.75);
     for (const l of lumps) {
       for (let i = 0; i < 9; i++) {
         const a = d() * TAU;
         const q = d() * l.r * 0.7;
-        puff(c, l.x + Math.cos(a) * q, l.y - 5 + Math.sin(a) * q * 0.7, l.r * (0.35 + d() * 0.35), [255, 255, 255], 0.55);
+        puff(c, l.x + Math.cos(a) * q, l.y - 5 + Math.sin(a) * q * 0.7, l.r * (0.35 + d() * 0.35), body, 0.55);
       }
     }
-    for (const l of lumps) puff(c, l.x + 7, l.y - l.r * 0.35, l.r * 0.6, [255, 252, 242], 0.6);
+    for (const l of lumps) puff(c, l.x + 7, l.y - l.r * 0.35, l.r * 0.6, top, 0.6);
+  });
+}
+
+/** One seamless ceiling of heavy cloud. Painted small, because it is soft anyway and must slide quickly. */
+function paintStormBank(): Sprite {
+  const w = 1800;
+  const h = 360;
+  return paint(w, h, 0.5, (c) => {
+    const clouds = [71, 83, 97].map((s) => paintCloud(s, 1, [44, 52, 68], [84, 94, 112], [122, 132, 148]));
+    for (const [n, size, drop, salt] of [[9, 1.5, 70, 31], [7, 1.9, 0, 41]]) {
+      for (let i = 0; i < n; i++) {
+        const s = clouds[Math.floor(rnd(i, salt) * clouds.length)];
+        const k = size * (0.85 + rnd(i, salt + 1) * 0.3);
+        const x = ((i + rnd(i, salt + 2) * 0.4) / n) * w;
+        for (const over of [-w, 0]) c.drawImage(s.img, x + over, drop + rnd(i, salt + 3) * 40 - 60, s.w * k, s.h * k);
+      }
+    }
   });
 }
 
@@ -451,7 +469,8 @@ export function paintMeadow(v: View, res: number): void {
   if (key === artKey) return;
   artKey = key;
   art = {
-    clouds: [11, 23, 37, 58].map((s) => paintCloud(s, 1)),
+    clouds: [11, 23, 37, 58].map((s) => paintCloud(s, 1, [176, 196, 219], [255, 255, 255], [255, 252, 242])),
+    stormBank: paintStormBank(),
     rainbow: paintRainbow(1),
     hills: {
       far: paintHills(5, 1, 90, [150, 178, 196], [186, 206, 204], 0),
@@ -480,8 +499,9 @@ function stand(c: C, s: Sprite, x: number, foot: number, y: number, k: number, f
   c.restore();
 }
 
-/** Everything behind Boo. `scroll` is how far she has run; `glow` (0 to 1) brightens the rainbows. */
-export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: number): void {
+/** Everything behind Boo. `scroll` is how far she has run; `glow` (0 to 1) brightens the rainbows,
+ * and `storm` (0 to 1) brings in the bad weather. */
+export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: number, storm: number, bolt: Bolt): void {
   if (!art) return;
   const a = art;
   const sky = c.createLinearGradient(0, 0, 0, v.ground);
@@ -492,6 +512,18 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   c.fillStyle = sky;
   c.fillRect(0, 0, v.w, v.ground + 10);
 
+  if (storm > 0) {
+    const dark = c.createLinearGradient(0, 0, 0, v.ground);
+    dark.addColorStop(0, '#39455a');
+    dark.addColorStop(0.6, '#6b7a8c');
+    dark.addColorStop(1, '#a3abab');
+    c.globalAlpha = storm;
+    c.fillStyle = dark;
+    c.fillRect(0, 0, v.w, v.ground + 10);
+  }
+  // The sun and rainbows fade behind the storm, and come back after it.
+  const clear = 1 - storm;
+  c.globalAlpha = clear;
   const sx = v.w * 0.84;
   const sy = Math.max(105, v.ground * 0.2);
   puff(c, sx, sy, 300, [255, 246, 214], 0.55);
@@ -502,11 +534,11 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   strip(v.w, scroll * 0.045, 1120, 500, (i, x) => {
     const r = 370 + rnd(i, 1) * 80;
     const y = v.ground - 40;
-    c.globalAlpha = 0.62 + glow * 0.38;
+    c.globalAlpha = (0.62 + glow * 0.38) * clear;
     c.drawImage(a.rainbow.img, x + 560 - r, y - r, r * 2, r);
     if (rnd(i, 2) > 0.45) {
       const big = r * 1.32;
-      c.globalAlpha = 0.16 + glow * 0.4;
+      c.globalAlpha = (0.16 + glow * 0.4) * clear;
       c.drawImage(a.rainbow.img, x + 560 - big, y - big, big * 2, big);
     }
   });
@@ -515,9 +547,15 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   strip(v.w, scroll * 0.07 + t * 6, 390, 300, (i, x) => {
     const s = a.clouds[Math.floor(rnd(i, 3) * a.clouds.length)];
     const k = 0.6 + rnd(i, 5) * 0.65;
-    c.globalAlpha = 0.85 + rnd(i, 21) * 0.15;
+    c.globalAlpha = (0.85 + rnd(i, 21) * 0.15) * (1 - storm * 0.75);
     c.drawImage(s.img, x + rnd(i, 22) * 150, v.ground * (0.02 + rnd(i, 4) * 0.36), s.w * k, s.h * k);
   });
+  if (storm > 0) {
+    if (bolt.age < BOLT_LASTS) drawBolt(c, v, bolt);
+    // Heavy cloud slides in from above.
+    c.globalAlpha = Math.min(1, storm * 1.3);
+    tile(c, a.stormBank, v.w, scroll * 0.09 + t * 34, -(1 - storm) * 220);
+  }
   c.globalAlpha = 1;
 
   tile(c, a.hills.far, v.w, scroll * 0.07, v.ground - 158);
@@ -542,6 +580,88 @@ export function drawMeadow(c: C, v: View, scroll: number, t: number, glow: numbe
   });
 
   tile(c, a.field, v.w, scroll, v.ground - FRINGE);
+  if (storm > 0) {
+    // Shade over the scenery only, so Boo and the objects stay easy to see.
+    c.fillStyle = `rgba(28,40,62,${0.42 * storm})`;
+    c.fillRect(0, 0, v.w, v.h);
+    if (bolt.age < BOLT_LASTS) {
+      // One soft glow that fades, never a flicker.
+      c.fillStyle = `rgba(226,234,255,${0.2 * (1 - bolt.age / BOLT_LASTS)})`;
+      c.fillRect(0, 0, v.w, v.h);
+    }
+  }
+}
+
+/** A lightning bolt far behind the hills. `at` is where, from 0 (left) to 1 (right). */
+export interface Bolt { age: number; at: number; seed: number }
+const BOLT_LASTS = 0.7;
+
+function drawBolt(c: C, v: View, bolt: Bolt): void {
+  const d = dice(bolt.seed);
+  const pts: [number, number][] = [];
+  let x = v.w * bolt.at;
+  const top = v.ground * 0.2;
+  for (let i = 0; i <= 9; i++) {
+    pts.push([x, top + ((v.ground - 90 - top) * i) / 9]);
+    x += (d() - 0.5) * 62;
+  }
+  c.save();
+  c.lineJoin = 'round';
+  for (const [width, color] of [[18, 'rgba(190,206,255,0.28)'], [8, 'rgba(220,229,255,0.7)'], [3.6, '#ffffff']] as [number, string][]) {
+    c.globalAlpha = 1 - (bolt.age / BOLT_LASTS) ** 3;
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.beginPath();
+    for (const p of pts) c.lineTo(...p);
+    c.moveTo(...pts[4]);
+    c.lineTo(pts[4][0] + 34, pts[5][1] + 6);
+    c.lineTo(pts[4][0] + 46, pts[6][1] + 12);
+    c.stroke();
+  }
+  c.restore();
+}
+
+const wrap = (n: number, size: number) => ((n % size) + size) % size;
+
+/** Slanting rain, splashes and leaves on the wind, drawn in front of everything. */
+export function drawRain(c: C, v: View, t: number, storm: number): void {
+  if (storm <= 0) return;
+  c.save();
+  c.lineCap = 'round';
+  for (const [salt, length, speed, width, alpha] of [[51, 20, 900, 1.1, 0.3], [61, 34, 1350, 1.7, 0.42]]) {
+    c.strokeStyle = `rgba(214,228,244,${alpha})`;
+    c.lineWidth = width;
+    c.beginPath();
+    const n = Math.round((v.w / 13) * storm);
+    for (let i = 0; i < n; i++) {
+      const y = wrap(rnd(i, salt) * 2000 + t * speed, v.h + 60) - 40;
+      const x = wrap(rnd(i, salt + 1) * 5000 - t * speed * 0.35, v.w + 60) - 30;
+      c.moveTo(x, y);
+      c.lineTo(x - length * 0.35, y + length);
+    }
+    c.stroke();
+  }
+  c.strokeStyle = 'rgba(226,238,250,0.55)';
+  c.lineWidth = 1.3;
+  for (let i = 0; i < Math.round((v.w / 42) * storm); i++) {
+    const life = t * 3 + rnd(i, 71);
+    const k = life - Math.floor(life);
+    const turn = Math.floor(life);
+    c.globalAlpha = 1 - k;
+    c.beginPath();
+    c.ellipse(rnd(i + turn * 7, 72) * v.w, v.ground + 6 + rnd(i + turn * 7, 73) * (v.h - v.ground - 20), 2 + k * 9, 0.8 + k * 2.6, 0, 0, TAU);
+    c.stroke();
+  }
+  for (let i = 0; i < 11; i++) {
+    const x = v.w + 40 - wrap(rnd(i, 81) * 3000 + t * (420 + rnd(i, 82) * 260), v.w + 80);
+    const y = v.ground * (0.35 + rnd(i, 83) * 0.6) + Math.sin(t * 3 + i * 2) * 24;
+    c.globalAlpha = 0.9 * storm;
+    c.fillStyle = ['#7f9c4b', '#b98a3e', '#5f8440'][i % 3];
+    c.beginPath();
+    c.ellipse(x, y, 6.5, 3, t * 7 + i, 0, TAU);
+    c.fill();
+  }
+  c.restore();
 }
 
 /** Blurry grass nearest the viewer, drawn after Boo and the objects. It stays below them. */

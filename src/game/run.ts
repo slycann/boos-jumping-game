@@ -21,6 +21,7 @@ export interface Roller {
 export type RunEvent =
   | { type: 'jump'; double: boolean }
   | { type: 'land' }
+  | { type: 'storm'; coming: boolean }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
   | { type: 'bump'; roller: Roller; lives: number }
   | { type: 'over' };
@@ -39,7 +40,10 @@ export const needsDouble = (o: Roller) => o.hop >= CONFIG.highHop.height;
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class Run {
+  /** Game time. It passes faster than real time in a storm, which is what speeds everything up. */
   t = 0;
+  /** Strength of the storm, from 0 (clear) to 1. */
+  storm = 0;
   /** Height of her feet above the grass. */
   y = 0;
   vy = 0;
@@ -55,10 +59,15 @@ export class Run {
   private nextArrival = CONFIG.firstArrival;
   private nextId = 1;
   private hadHighHop = false;
+  private stormy = false;
+  /** Real seconds until the storm starts, or starts to clear. */
+  private weatherIn: number;
   private events: RunEvent[] = [];
 
   /** `reach` is the distance from Boo to where objects appear, so small screens get a gentler top speed. */
-  constructor(private random: () => number = Math.random, public reach = 1200) {}
+  constructor(private random: () => number = Math.random, public reach = 1200) {
+    this.weatherIn = this.between(CONFIG.storm.first);
+  }
 
   get speed(): number {
     const fair = Math.max(CONFIG.startSpeed, this.reach / 1.15);
@@ -69,24 +78,46 @@ export class Run {
     return this.t < this.safeUntil;
   }
 
+  /** How fast everything moves compared with clear weather. */
+  get pace(): number {
+    return 1 + CONFIG.storm.faster * this.storm;
+  }
+
   /** Distance from Boo's center to the object's center (positive is still ahead). */
   distance(o: Roller): number {
     return o.v * (o.arrive - this.t);
   }
 
   jump(): void {
-    if (!this.over) this.wantJumpUntil = this.t + CONFIG.jumpBuffer;
+    if (!this.over) this.wantJumpUntil = this.t + CONFIG.jumpBuffer * this.pace;
   }
 
-  /** Moves time forward and returns what happened. */
-  step(dt: number): RunEvent[] {
+  /** Moves forward by `seconds` of real time and returns what happened. */
+  step(seconds: number): RunEvent[] {
     this.events = [];
     if (this.over) return this.events;
+    this.changeWeather(seconds);
+    const dt = seconds * this.pace;
     this.t += dt;
     this.moveBoo(dt);
     this.plan();
     this.checkRollers();
     return this.events;
+  }
+
+  private between(range: { min: number; max: number }): number {
+    return lerp(range.min, range.max, this.random());
+  }
+
+  private changeWeather(seconds: number): void {
+    const { build, lasts, between } = CONFIG.storm;
+    const change = seconds / build;
+    this.storm = Math.max(0, Math.min(1, this.storm + (this.stormy ? change : -change)));
+    this.weatherIn -= seconds;
+    if (this.weatherIn > 0) return;
+    this.stormy = !this.stormy;
+    this.weatherIn = build + this.between(this.stormy ? lasts : between);
+    this.events.push({ type: 'storm', coming: this.stormy });
   }
 
   private moveBoo(dt: number): void {
@@ -183,7 +214,7 @@ export class Run {
     o.state = 'bumped';
     o.bumpedAt = this.t;
     this.lives--;
-    this.safeUntil = this.t + CONFIG.safeAfterBump;
+    this.safeUntil = this.t + CONFIG.safeAfterBump * this.pace;
     this.events.push({ type: 'bump', roller: o, lives: this.lives });
     if (this.lives <= 0) {
       this.over = true;

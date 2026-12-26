@@ -6,6 +6,7 @@ class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   muted = false;
+  private rainGain: GainNode | null = null;
 
   /** Browsers only allow audio after a tap/click/key press. */
   unlock(): void {
@@ -89,6 +90,35 @@ class Sfx {
   /** A soft boing for a bouncing object, louder as it gets close. */
   boing(vol: number): void {
     this.tone(150, 0.16, 'sine', 0.2 * vol, 0, 290);
+  }
+
+  /** Steady rain and wind, from 0 (silent) to 1. */
+  rain(level: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    if (!this.rainGain) {
+      if (level <= 0) return;
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 1500;
+      this.rainGain = ctx.createGain();
+      this.rainGain.gain.value = 0;
+      src.connect(f).connect(this.rainGain).connect(this.master);
+      src.start();
+    }
+    this.rainGain.gain.setTargetAtTime(level * 0.16, ctx.currentTime, 0.12);
+  }
+
+  /** A low, distant rumble. Kept soft so it is not scary. */
+  thunder(): void {
+    this.noise(1.6, 0.55, 190);
+    this.tone(70, 1.1, 'sine', 0.22, 0.05, 38);
   }
 
   land(): void {

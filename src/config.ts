@@ -32,6 +32,19 @@ export const CONFIG = {
   /** Extra seconds on both sides of a high bounce, because a double jump takes longer. */
   highHopRoom: 0.35,
 
+  /** Storms blow in at random. All times are real seconds. */
+  storm: {
+    /** Everything moves this much faster at full strength: objects, bounces, Boo and the ground. */
+    faster: 0.6,
+    /** Time before the first storm, and between storms. */
+    first: { min: 15, max: 35 },
+    between: { min: 22, max: 50 },
+    /** Time at full strength. */
+    lasts: { min: 9, max: 14 },
+    /** Time to build up, and to clear away again. */
+    build: 2.2,
+  },
+
   /** Quiet time before the first object. */
   firstArrival: 2.8,
 

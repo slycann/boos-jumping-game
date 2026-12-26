@@ -33,6 +33,10 @@ html, body {
 #lives { font-size: clamp(28px, 5vmin, 40px); line-height: 1.1; color: #f0564f; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; letter-spacing: 5px; }
 #lives .lost { color: #ffffffb0; }
 
+#stormTag { display: none; margin-top: 8px; padding: 3px 14px; border: 3px solid var(--ink); border-radius: 999px; background: var(--sun); font-size: clamp(15px, 2.4vmin, 20px); font-weight: 900; }
+.stormy #stormTag { display: inline-block; }
+.stormy .count span { color: #fff; }
+
 #corner {
   position: fixed;
   z-index: 3;
