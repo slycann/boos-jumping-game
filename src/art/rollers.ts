@@ -145,6 +145,105 @@ function melon(c: C, r: number): void {
   c.stroke();
 }
 
+/** Plants are drawn to fit the same circle as everything else: 2r tall, with the center in the middle. */
+function mushroom(c: C, r: number, look: number): void {
+  c.beginPath();
+  c.moveTo(-r * 0.3, -r * 0.1);
+  c.quadraticCurveTo(-r * 0.26, r * 0.6, -r * 0.42, r);
+  c.lineTo(r * 0.42, r);
+  c.quadraticCurveTo(r * 0.26, r * 0.6, r * 0.3, -r * 0.1);
+  c.closePath();
+  c.fillStyle = '#fff1dc';
+  c.fill();
+  outline(c);
+  const cap = () => {
+    c.beginPath();
+    c.moveTo(-r * 1.02, r * 0.12);
+    c.bezierCurveTo(-r * 1.05, -r * 1.3, r * 1.05, -r * 1.3, r * 1.02, r * 0.12);
+    c.quadraticCurveTo(0, r * 0.38, -r * 1.02, r * 0.12);
+    c.closePath();
+  };
+  cap();
+  c.fillStyle = look < 0.5 ? '#ef6a5b' : '#a878e0';
+  c.fill();
+  c.save();
+  c.clip();
+  c.fillStyle = '#fff6ea';
+  for (const [x, y, s] of [[-0.55, -0.25, 0.17], [0.02, -0.6, 0.2], [0.55, -0.22, 0.16], [0.08, -0.05, 0.12]]) {
+    c.beginPath();
+    c.ellipse(x * r, y * r, s * r, s * r * 0.85, 0, 0, TAU);
+    c.fill();
+  }
+  c.restore();
+  cap();
+  outline(c);
+}
+
+function sunflower(c: C, r: number): void {
+  for (const [width, color] of [[11, INK], [6, '#5ea83c']] as [number, string][]) {
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.beginPath();
+    c.moveTo(0, r);
+    c.quadraticCurveTo(-4, r * 0.5, 0, 0);
+    c.stroke();
+  }
+  for (const side of [-1, 1]) {
+    c.beginPath();
+    c.ellipse(side * r * 0.42, r * 0.66, r * 0.38, r * 0.17, side * -0.45, 0, TAU);
+    c.fillStyle = '#6fbf47';
+    c.fill();
+    outline(c);
+  }
+  const y = -r * 0.28;
+  for (let i = 0; i < 12; i++) {
+    c.save();
+    c.translate(0, y);
+    c.rotate((i / 12) * TAU);
+    c.beginPath();
+    c.ellipse(r * 0.52, 0, r * 0.23, r * 0.14, 0, 0, TAU);
+    c.fillStyle = i % 2 ? '#ffd23f' : '#ffbd2e';
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = INK;
+    c.stroke();
+    c.restore();
+  }
+  c.save();
+  c.translate(0, y);
+  circle(c, r * 0.38, '#8a5a35');
+  outline(c);
+  c.fillStyle = '#5f3b22';
+  for (const [x, dy] of [[-0.14, -0.1], [0.12, -0.13], [0, 0.04], [-0.12, 0.16], [0.16, 0.12]]) {
+    c.beginPath();
+    c.arc(x * r, dy * r, r * 0.045, 0, TAU);
+    c.fill();
+  }
+  c.restore();
+}
+
+/** Loose dirt where a plant is about to come up, or has. `shake` is a small sideways wiggle. */
+export function drawDirt(c: C, size: number, shake: number): void {
+  c.save();
+  c.translate(shake, 4);
+  c.beginPath();
+  c.moveTo(-size, 0);
+  c.quadraticCurveTo(-size * 0.55, -size * 0.6, 0, -size * 0.55);
+  c.quadraticCurveTo(size * 0.6, -size * 0.6, size, 0);
+  c.quadraticCurveTo(0, size * 0.22, -size, 0);
+  c.closePath();
+  c.fillStyle = '#8b5e3c';
+  c.fill();
+  outline(c);
+  c.fillStyle = '#b98457';
+  for (const [x, y] of [[-0.45, -0.22], [0.1, -0.34], [0.5, -0.16], [-0.1, -0.06]]) {
+    c.beginPath();
+    c.arc(x * size, y * size, size * 0.09, 0, TAU);
+    c.fill();
+  }
+  c.restore();
+}
+
 /** Height of the center above the grass. An egg rocks up and down as it rolls. */
 export function restHeight(o: Roller, spin: number): number {
   if (o.kind !== 'egg') return o.r;
@@ -160,8 +259,11 @@ export function drawRoller(c: C, o: Roller, spin: number): void {
   else if (o.kind === 'ball') ball(c, o.r);
   else if (o.kind === 'tire') tire(c, o.r);
   else if (o.kind === 'yarn') yarn(c, o.r, o.look);
+  else if (o.kind === 'mushroom') mushroom(c, o.r, o.look);
+  else if (o.kind === 'sunflower') sunflower(c, o.r);
   else melon(c, o.r);
   c.restore();
+  if (o.kind === 'mushroom' || o.kind === 'sunflower') return;
   // The shine stays put while the object turns.
   c.beginPath();
   c.ellipse(-o.r * 0.38, -o.r * 0.48, o.r * 0.2, o.r * 0.11, -0.7, 0, TAU);

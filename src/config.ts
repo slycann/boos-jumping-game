@@ -32,6 +32,23 @@ export const CONFIG = {
   gapHard: { min: 1.1, max: 1.8 },
   /** Objects cleared before gaps are at their tightest. */
   gapRampJumps: 60,
+  /** Five small objects in a tight row. Only a well-timed double jump carries Boo over all of them. */
+  rush: { from: 10, chance: 0.1, count: 5, gap: 0.15 },
+
+  /** Plants that shoot out of the ground right in front of Boo. */
+  sprout: {
+    from: 4,
+    chance: 0.17,
+    /** The dirt wiggles this many real seconds before the plant would reach her, as a hint. */
+    wiggle: 1.5,
+    /** It shoots up this many real seconds before it would reach her, storm or not. */
+    pop: 0.85,
+    /** Seconds to grow to full size. */
+    grow: 0.2,
+    /** Plants are rooted, so they come at the speed of the ground, a bit slower than rolling objects. */
+    speed: 0.68,
+  },
+
   /** Low bounces: one well-timed jump still clears them. */
   lowHop: { from: 5, chance: 0.25, height: 40 },
   /** High bounces: too high for one jump, too low to run under, so they take a double jump. */
@@ -72,13 +89,15 @@ export const CONFIG = {
   forgiveness: 0.78,
 } as const;
 
-export type Kind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon';
+export type Kind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon' | 'mushroom' | 'sunflower';
 
 /** Size (radius), roll speed compared with the others, and how many jumps before it can appear. */
-export const KINDS: Record<Kind, { r: number; speed: number; from: number; small: boolean }> = {
+export const KINDS: Record<Kind, { r: number; speed: number; from: number; small: boolean; sprout?: boolean }> = {
   egg: { r: 27, speed: 0.94, from: 0, small: true },
   ball: { r: 32, speed: 1, from: 0, small: true },
   tire: { r: 42, speed: 1.08, from: 3, small: false },
   yarn: { r: 29, speed: 0.97, from: 8, small: true },
+  mushroom: { r: 32, speed: CONFIG.sprout.speed, from: 0, small: false, sprout: true },
+  sunflower: { r: 33, speed: CONFIG.sprout.speed, from: 0, small: false, sprout: true },
   melon: { r: 38, speed: 1.04, from: 14, small: false },
 };

@@ -92,6 +92,16 @@ class Sfx {
     this.tone(150, 0.16, 'sine', 0.2 * vol, 0, 290);
   }
 
+  /** Dirt rustling just before a plant shoots up. */
+  rustle(): void {
+    this.noise(0.22, 0.3, 420);
+  }
+
+  sprout(): void {
+    this.tone(180, 0.22, 'triangle', 0.3, 0, 820);
+    this.noise(0.12, 0.25, 900);
+  }
+
   slide(): void {
     this.tone(900, 0.32, 'sine', 0.2, 0, 240);
     this.noise(0.5, 0.22, 2200);

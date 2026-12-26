@@ -12,6 +12,10 @@ export interface Roller {
   look: number;
   /** How high it bounces as it comes. 0 means it only rolls. */
   hop: number;
+  /** How many arrive together, on the first one of a group. 1 for all others. */
+  row: number;
+  /** For plants: when it shot out of the ground, or null while it is still under it. */
+  poppedAt: number | null;
   state: 'coming' | 'cleared' | 'bumped' | 'knocked';
   /** She passed through it while flashing, so it earns nothing. */
   ghosted: boolean;
@@ -23,6 +27,7 @@ export type RunEvent =
   | { type: 'jump'; double: boolean }
   | { type: 'land' }
   | { type: 'slide' }
+  | { type: 'sprout'; roller: Roller }
   | { type: 'knock'; roller: Roller }
   | { type: 'storm'; coming: boolean }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
@@ -38,7 +43,13 @@ export function hopHeight(o: Roller, t: number): number {
   return Math.max(0, o.hop - (CONFIG.hopGravity * fromTop * fromTop) / 2);
 }
 
-export const needsDouble = (o: Roller) => o.hop >= CONFIG.highHop.height;
+export const needsDouble = (o: Roller) => o.hop >= CONFIG.highHop.height || o.row >= CONFIG.rush.count;
+
+/** Size from 0 (still underground) to 1. Only plants grow; everything else is always full size. */
+export function grown(o: Roller, t: number): number {
+  if (!KINDS[o.kind].sprout) return 1;
+  return o.poppedAt === null ? 0 : Math.min(1, (t - o.poppedAt) / CONFIG.sprout.grow);
+}
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
@@ -67,6 +78,7 @@ export class Run {
   private nextArrival = CONFIG.firstArrival;
   private nextId = 1;
   private hadHighHop = false;
+  private hadRush = false;
   private stormy = false;
   /** Real seconds until the storm starts, or starts to clear. */
   private weatherIn: number;
@@ -178,6 +190,7 @@ export class Run {
     // An object must be planned before it is due on screen, even the slowest one.
     const lead = this.reach / (this.speed * 0.9) + 0.1;
     while (this.nextArrival - this.t < lead) {
+      if (this.planSpecial()) continue;
       const kind = this.pick(false);
       const hop = this.pickHop(kind);
       const high = hop >= CONFIG.highHop.height;
@@ -185,18 +198,45 @@ export class Run {
       this.add(kind, this.nextArrival, this.speed, hop);
       if (!hop && KINDS[kind].small && this.score >= CONFIG.pairsFrom && this.random() < CONFIG.pairChance) {
         const first = this.rollers[this.rollers.length - 1];
+        first.row = 2;
         this.nextArrival += CONFIG.pairGap;
         this.add(this.pick(true), this.nextArrival, this.speed, 0, first.v);
       }
-      const k = Math.min(1, this.score / CONFIG.gapRampJumps);
-      const min = lerp(CONFIG.gapStart.min, CONFIG.gapHard.min, k);
-      const max = lerp(CONFIG.gapStart.max, CONFIG.gapHard.max, k);
-      this.nextArrival += lerp(min, max, this.random()) + (high ? CONFIG.highHopRoom : 0);
+      this.nextArrival += this.gap() + (high ? CONFIG.highHopRoom : 0);
     }
   }
 
+  private gap(): number {
+    const k = Math.min(1, this.score / CONFIG.gapRampJumps);
+    const min = lerp(CONFIG.gapStart.min, CONFIG.gapHard.min, k);
+    const max = lerp(CONFIG.gapStart.max, CONFIG.gapHard.max, k);
+    return lerp(min, max, this.random());
+  }
+
+  /** Now and then, a row of five or a plant takes the next spot. */
+  private planSpecial(): boolean {
+    const { rush, sprout, highHopRoom } = CONFIG;
+    if (this.score >= rush.from && (!this.hadRush || this.random() < rush.chance)) {
+      this.hadRush = true;
+      this.nextArrival += highHopRoom;
+      for (let i = 0; i < rush.count; i++) {
+        // One shared speed, so the row stays evenly spaced.
+        this.add(this.pick(true), this.nextArrival + i * rush.gap, this.speed, 0, this.speed);
+        if (i === 0) this.rollers[this.rollers.length - 1].row = rush.count;
+      }
+      this.nextArrival += (rush.count - 1) * rush.gap + this.gap() + highHopRoom;
+      return true;
+    }
+    if (this.score >= sprout.from && this.random() < sprout.chance) {
+      this.add(this.random() < 0.5 ? 'mushroom' : 'sunflower', this.nextArrival, this.speed, 0);
+      this.nextArrival += this.gap();
+      return true;
+    }
+    return false;
+  }
+
   private pick(smallOnly: boolean): Kind {
-    const open = (Object.keys(KINDS) as Kind[]).filter((k) => KINDS[k].from <= this.score && (!smallOnly || KINDS[k].small));
+    const open = (Object.keys(KINDS) as Kind[]).filter((k) => !KINDS[k].sprout && KINDS[k].from <= this.score && (!smallOnly || KINDS[k].small));
     return open[Math.min(open.length - 1, Math.floor(this.random() * open.length))];
   }
 
@@ -212,16 +252,22 @@ export class Run {
   }
 
   private add(kind: Kind, arrive: number, speed: number, hop: number, v = speed * KINDS[kind].speed): void {
-    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, state: 'coming', ghosted: false, hitAt: 0 });
+    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 });
   }
 
   private checkRollers(): void {
     for (const o of this.rollers) {
       if (o.state !== 'coming') continue;
       const d = this.distance(o);
-      const r = o.r * CONFIG.forgiveness;
+      if (KINDS[o.kind].sprout && o.poppedAt === null) {
+        if (o.arrive - this.t > CONFIG.sprout.pop * this.pace) continue;
+        o.poppedAt = this.t;
+        this.events.push({ type: 'sprout', roller: o });
+      }
+      const size = o.r * grown(o, this.t);
+      const r = size * CONFIG.forgiveness;
       const dx = Math.max(0, Math.abs(d) - CONFIG.playerHalfWidth);
-      const middle = o.r + hopHeight(o, this.t);
+      const middle = size + hopHeight(o, this.t);
       const dy = Math.max(0, this.y - middle, middle - (this.y + CONFIG.playerHeight));
       if (dx * dx + dy * dy < r * r) {
         if (this.sliding) {

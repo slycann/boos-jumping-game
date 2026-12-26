@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG, KINDS, type Kind } from '../../src/config';
-import { needsDouble, Run, type RunEvent } from '../../src/game/run';
+import { grown, needsDouble, Run, type RunEvent } from '../../src/game/run';
 
 const DT = 1 / 120;
 
@@ -15,6 +15,9 @@ function seeded(seed: number): () => number {
 const UP = CONFIG.jumpSpeed / CONFIG.gravity;
 const DOUBLE_UP = UP + CONFIG.doubleJumpSpeed / CONFIG.gravity;
 
+/** Halfway through the part of a double jump that is higher than a small object. */
+const FLIGHT_MIDDLE = 0.567;
+
 /** Plays by aiming the top of a jump (or double jump) at each object or pair, off by `error` seconds. */
 function play(run: Run, until: number, error = () => 0): RunEvent[] {
   const all: RunEvent[] = [];
@@ -23,12 +26,12 @@ function play(run: Run, until: number, error = () => 0): RunEvent[] {
   while (run.score < until && !run.over && run.t < 1500) {
     const next = run.rollers.find((o) => o.state === 'coming' && !aimed.has(o.id));
     if (next && !presses.length && next.arrive - run.t < 0.75) {
-      const partner = run.rollers.find((o) => o.id === next.id + 1 && o.arrive - next.arrive < 0.3);
-      aimed.add(next.id);
-      if (partner) aimed.add(partner.id);
-      const middle = partner ? (next.arrive + partner.arrive) / 2 : next.arrive;
+      const group = run.rollers.filter((o) => o.id >= next.id && o.id < next.id + next.row);
+      for (const o of group) aimed.add(o.id);
+      const middle = (next.arrive + group[group.length - 1].arrive) / 2;
       if (needsDouble(next)) {
-        const first = middle - DOUBLE_UP + error();
+        // Over a row, center the whole flight. Over a high bouncer, center its highest point.
+        const first = middle - (next.row > 2 ? FLIGHT_MIDDLE : DOUBLE_UP) + error();
         presses = [first, first + UP + error()];
       } else {
         presses = [middle - UP + error()];
@@ -91,11 +94,11 @@ describe('jumping', () => {
 });
 
 describe('high bouncers', () => {
-  const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'egg');
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'egg' && !KINDS[k].sprout);
   const facing = (kind: Kind, v: number) => {
     const run = new Run(seeded(1));
     run.step(DT);
-    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop: CONFIG.highHop.height, state: 'coming', ghosted: false, hitAt: 0 }];
+    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop: CONFIG.highHop.height, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 }];
     return run;
   };
   const bumps = (run: Run, presses: number[]) => {
@@ -129,11 +132,11 @@ describe('the slide', () => {
   const meet = (kind: Kind, hop: number, v: number) => {
     const run = new Run(seeded(1));
     run.step(DT);
-    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop, state: 'coming', ghosted: false, hitAt: 0 }];
+    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 }];
     return run;
   };
 
-  it.each(Object.keys(KINDS) as Kind[])('knocks out a %s, rolling or bouncing, for one point and no heart', (kind) => {
+  it.each((Object.keys(KINDS) as Kind[]).filter((k) => !KINDS[k].sprout))('knocks out a %s, rolling or bouncing, for one point and no heart', (kind) => {
     for (const hop of [0, CONFIG.lowHop.height, CONFIG.highHop.height]) {
       for (const v of [CONFIG.startSpeed, CONFIG.maxSpeed]) {
         const run = meet(kind, hop, v);
@@ -163,6 +166,62 @@ describe('the slide', () => {
       expect(run.over, `seed ${seed}`).toBe(true);
       expect(run.score).toBeLessThan(60);
     }
+  });
+});
+
+describe('rows of five', () => {
+  /** Faces one row and reports whether Boo gets over all of it. */
+  const clears = (v: number, presses: number[]) => {
+    const run = new Run(seeded(1));
+    run.step(DT);
+    const { count, gap } = CONFIG.rush;
+    run.rollers = Array.from({ length: count }, (_, i) => ({
+      id: 900 + i, kind: 'ball' as Kind, r: KINDS.ball.r, v, arrive: 1.5 + i * gap, look: 0, hop: 0, row: i ? 1 : count, poppedAt: null, state: 'coming' as const, ghosted: false, hitAt: 0,
+    }));
+    const events: RunEvent[] = [];
+    while (run.t < 2.5) {
+      if (presses.length && run.t >= presses[0]) {
+        run.jump();
+        presses.shift();
+      }
+      events.push(...run.step(DT));
+    }
+    return !events.some((e) => e.type === 'bump' && e.roller.id >= 900);
+  };
+  const first = 1.5 + 2 * CONFIG.rush.gap - FLIGHT_MIDDLE;
+
+  it('take a well-timed double jump', () => {
+    for (const v of [CONFIG.startSpeed, 600, CONFIG.maxSpeed]) {
+      for (const off of [-0.06, 0, 0.06]) expect(clears(v, [first + off, first + off + UP])).toBe(true);
+      for (const off of [-0.25, 0.25]) expect(clears(v, [first + off, first + off + UP])).toBe(false);
+      for (let at = 0.8; at < 1.9; at += 0.03) expect(clears(v, [at])).toBe(false);
+    }
+  });
+
+  it('come up now and then', () => {
+    const cleared = play(new Run(seeded(8)), 150).filter((e) => e.type === 'clear');
+    const rows = cleared.filter((e) => e.roller.row === CONFIG.rush.count).length;
+    expect(rows).toBeGreaterThan(1);
+    expect(rows).toBeLessThan(18);
+  });
+});
+
+describe('plants', () => {
+  it('shoot up right in front of Boo, then can be cleared with one jump', () => {
+    const run = new Run(seeded(12));
+    const seen: number[] = [];
+    const cleared = play(run, 100).filter((e) => {
+      if (e.type === 'sprout') {
+        seen.push((e.roller.arrive - e.roller.poppedAt!) / CONFIG.sprout.pop);
+        expect(grown(e.roller, e.roller.poppedAt!)).toBe(0);
+      }
+      return e.type === 'clear' && KINDS[e.roller.kind].sprout;
+    });
+    expect(cleared.length).toBeGreaterThan(5);
+    // Normally the same warning, and proportionally more game time in a storm.
+    expect(Math.min(...seen)).toBeGreaterThan(0.97);
+    expect(Math.max(...seen)).toBeLessThan(1.62);
+    expect(run.lives).toBe(CONFIG.lives);
   });
 });
 

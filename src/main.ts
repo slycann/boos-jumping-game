@@ -1,10 +1,10 @@
 import './styles.css';
 import { drawFront, drawMeadow, drawRain, paintMeadow, type View } from './art/meadow';
-import { drawRoller, restHeight } from './art/rollers';
+import { drawDirt, drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
-import { CONFIG } from './config';
-import { hopHeight, needsDouble, Run, type RunEvent } from './game/run';
+import { CONFIG, KINDS } from './config';
+import { grown, hopHeight, needsDouble, Run, type Roller, type RunEvent } from './game/run';
 import { save } from './save';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol === 'https:') {
@@ -37,6 +37,8 @@ let doubledAt = -9;
 /** After a pause, the game waits until this time so nobody is caught by surprise. */
 let holdUntil = 0;
 let hinted = false;
+/** Rows and plants already announced, by id. */
+const noticed = new Set<number>();
 let overAt = 0;
 let glow = 0;
 /** The storm as it is shown. It also clears away after the game ends. */
@@ -132,6 +134,7 @@ function start(): void {
   recordBest();
   started = true;
   hinted = false;
+  noticed.clear();
   holdUntil = 0;
   run = new Run(Math.random, reach());
   sparks = [];
@@ -189,6 +192,12 @@ function handle(e: RunEvent): void {
     bumpedAt = clock;
     sfx.bump();
     showHud();
+  } else if (e.type === 'sprout') {
+    sfx.sprout();
+    const at = x + run.distance(e.roller);
+    for (let i = 0; i < 12; i++) {
+      sparks.push({ x: at, y: view.ground, vx: (Math.random() - 0.65) * 330, vy: -160 - Math.random() * 260, born: clock, life: 0.55, color: i % 2 ? '#8b5e3c' : '#b98457', size: 4 + Math.random() * 5 });
+    }
   } else if (e.type === 'slide') {
     sfx.slide();
   } else if (e.type === 'knock') {
@@ -282,11 +291,40 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('resize', resize);
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
+/** A plant still in the ground: first wiggling dirt, then a quick, springy pop to full size. */
+function drawPlant(o: Roller, x: number): void {
+  if (o.poppedAt === null) {
+    const warning = 1 - (o.arrive - run.t - CONFIG.sprout.pop * run.pace) / ((CONFIG.sprout.wiggle - CONFIG.sprout.pop) * run.pace);
+    if (warning <= 0) return;
+    ctx.save();
+    ctx.translate(x, view.ground);
+    drawDirt(ctx, 14 + Math.min(1, warning) * 12, Math.sin(clock * 55) * 2.2 * warning);
+    ctx.restore();
+    return;
+  }
+  const k = grown(o, run.t);
+  const since = run.t - o.poppedAt - CONFIG.sprout.grow;
+  const spring = since > 0 ? Math.sin(since * 24) * Math.exp(-since * 7) * 0.16 : 0;
+  ctx.save();
+  ctx.translate(x, view.ground + 2);
+  ctx.save();
+  ctx.scale(k * (1 - spring * 0.7), k * (1 + spring));
+  ctx.translate(0, -o.r);
+  drawRoller(ctx, o, 0);
+  ctx.restore();
+  drawDirt(ctx, 25, 0);
+  ctx.restore();
+}
+
 function drawRollers(x0: number): void {
   for (const o of run.rollers) {
     const d = run.distance(o);
     if (d > reach() + 60) continue;
     let x = x0 + d;
+    if (KINDS[o.kind].sprout && (o.state === 'coming' || o.state === 'cleared')) {
+      drawPlant(o, x);
+      continue;
+    }
     let lift = hopHeight(o, run.t);
     const squash = o.hop && o.state === 'coming' ? Math.max(0, 1 - lift / 14) : 0;
     let spin = d / o.r;
@@ -398,6 +436,15 @@ function showStorm(): void {
 /** Shows how to clear the first high bouncer, and plays a boing each time one lands nearby. */
 function hintAndBounce(dt: number): void {
   for (const o of run.rollers) {
+    const soon = (o.arrive - run.t) / run.pace;
+    if (o.row >= CONFIG.rush.count && soon < 2 && !noticed.has(o.id)) {
+      noticed.add(o.id);
+      announce('Five in a row!');
+    }
+    if (KINDS[o.kind].sprout && soon < CONFIG.sprout.wiggle && !noticed.has(o.id)) {
+      noticed.add(o.id);
+      sfx.rustle();
+    }
     if (!o.hop || o.state !== 'coming') continue;
     const eta = o.arrive - run.t;
     if (!hinted && needsDouble(o) && eta < 1.7) {

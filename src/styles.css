@@ -102,7 +102,9 @@ kbd { font: inherit; font-weight: 900; padding: 1px 12px; border: 3px solid var(
   .go { margin-top: 10px; padding: 8px 26px; }
   .best { margin-top: 8px; padding: 2px 16px; }
   .card { margin-top: 8px; padding: 6px 20px; line-height: 1.5; }
-  #help { padding-bottom: 20px; }
+  #help { padding-bottom: 14px; }
+  #help h2 { font-size: 27px; }
+  #help .card { font-size: 15px; line-height: 1.45; }
 }
 @keyframes pop { 40% { transform: scale(1.25); } }
 @keyframes cheer {
