@@ -92,6 +92,17 @@ class Sfx {
     this.tone(150, 0.16, 'sine', 0.2 * vol, 0, 290);
   }
 
+  slide(): void {
+    this.tone(900, 0.32, 'sine', 0.2, 0, 240);
+    this.noise(0.5, 0.22, 2200);
+  }
+
+  knock(): void {
+    this.tone(240, 0.16, 'square', 0.16, 0, 90);
+    this.tone(700, 0.3, 'triangle', 0.24, 0.04, 1500);
+    this.noise(0.12, 0.4, 1200);
+  }
+
   /** Steady rain and wind, from 0 (silent) to 1. */
   rain(level: number): void {
     const ctx = this.ctx;

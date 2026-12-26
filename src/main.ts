@@ -182,12 +182,19 @@ function handle(e: RunEvent): void {
       announce(`${e.score} jumps!`);
     } else {
       sfx.clear(e.score);
+      if (e.roller.state === 'knocked') return;
       burst(x - 50, view.ground - 40, 7, 190);
     }
   } else if (e.type === 'bump') {
     bumpedAt = clock;
     sfx.bump();
     showHud();
+  } else if (e.type === 'slide') {
+    sfx.slide();
+  } else if (e.type === 'knock') {
+    sfx.knock();
+    burst(x + 45, view.ground - e.roller.r - hopHeight(e.roller, run.t), 22, 420);
+    announce('Knock out!');
   } else if (e.type === 'storm') {
     if (e.coming) {
       announce('Storm!');
@@ -281,11 +288,17 @@ function drawRollers(x0: number): void {
     if (d > reach() + 60) continue;
     let x = x0 + d;
     let lift = hopHeight(o, run.t);
-    const squash = o.hop && o.state !== 'bumped' ? Math.max(0, 1 - lift / 14) : 0;
+    const squash = o.hop && o.state === 'coming' ? Math.max(0, 1 - lift / 14) : 0;
     let spin = d / o.r;
-    if (o.state === 'bumped') {
+    if (o.state === 'knocked') {
+      // Sent flying, high and far ahead.
+      const s = run.t - o.hitAt;
+      x = x0 + 45 + s * 980;
+      lift = Math.max(0, s * 900 - s * s * 1000);
+      spin = s * 20;
+    } else if (o.state === 'bumped') {
       // Bounces off ahead of her and away over the grass.
-      const s = run.over ? clock - bumpedAt : run.t - o.bumpedAt;
+      const s = run.over ? clock - bumpedAt : run.t - o.hitAt;
       x = x0 + 40 + s * 520;
       lift = Math.abs(Math.sin(s * 5)) * 130 * Math.max(0, 1 - s * 0.5);
       spin = s * 9;
@@ -328,10 +341,11 @@ function draw(): void {
   drawBoo(ctx, {
     stride: scroll / 27,
     grounded: y === 0,
+    sliding: !atHome() && !run.over && run.sliding,
     vy: run.vy,
     mood,
     t: clock,
-    squash: Math.max(0, 1 - (clock - landedAt) / 0.16),
+    squash: !atHome() && run.gettingUp ? 0.7 : Math.max(0, 1 - (clock - landedAt) / 0.16),
     flip: Math.min(1, ((clock - doubledAt) * run.pace) / 0.42),
   });
   ctx.restore();
@@ -358,6 +372,15 @@ function draw(): void {
     ctx.restore();
   }
   ctx.globalAlpha = 1;
+}
+
+const GRASS = ['#a9c95c', '#7fa544', '#5d8a36', '#e9e2b8'];
+
+/** Bits of grass fly out behind her in a slide. */
+function kickUpGrass(dt: number): void {
+  if (Math.random() > dt * 70) return;
+  const back = Math.random();
+  sparks.push({ x: booX() - 20 - back * 30, y: view.ground, vx: -140 - back * 260, vy: -110 - Math.random() * 190, born: clock, life: 0.45, color: GRASS[Math.floor(Math.random() * GRASS.length)], size: 4 + Math.random() * 4 });
 }
 
 function showStorm(): void {
@@ -398,6 +421,7 @@ function frame(now: number): void {
     if (phase === 'playing' && !holding) {
       hintAndBounce(dt * run.pace);
       showStorm();
+      if (run.sliding && run.grounded) kickUpGrass(dt);
       left += dt;
       while (left >= STEP && phase === 'playing') {
         left -= STEP;

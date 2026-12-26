@@ -12,15 +12,18 @@ export interface Roller {
   look: number;
   /** How high it bounces as it comes. 0 means it only rolls. */
   hop: number;
-  state: 'coming' | 'cleared' | 'bumped';
+  state: 'coming' | 'cleared' | 'bumped' | 'knocked';
   /** She passed through it while flashing, so it earns nothing. */
   ghosted: boolean;
-  bumpedAt: number;
+  /** When it was bumped or knocked out. */
+  hitAt: number;
 }
 
 export type RunEvent =
   | { type: 'jump'; double: boolean }
   | { type: 'land' }
+  | { type: 'slide' }
+  | { type: 'knock'; roller: Roller }
   | { type: 'storm'; coming: boolean }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
   | { type: 'bump'; roller: Roller; lives: number }
@@ -49,6 +52,11 @@ export class Run {
   vy = 0;
   grounded = true;
   canDouble = false;
+  canSlide = false;
+  /** Diving into a slide, still in the air. */
+  diving = false;
+  private slideUntil = -1;
+  private upAt = -1;
   lives: number = CONFIG.lives;
   score = 0;
   safeUntil = 0;
@@ -76,6 +84,15 @@ export class Run {
 
   get safe(): boolean {
     return this.t < this.safeUntil;
+  }
+
+  /** Diving or sliding, when touching an object knocks it out. */
+  get sliding(): boolean {
+    return this.diving || this.t < this.slideUntil;
+  }
+
+  get gettingUp(): boolean {
+    return !this.sliding && this.t < this.upAt;
   }
 
   /** How fast everything moves compared with clear weather. */
@@ -121,7 +138,7 @@ export class Run {
   }
 
   private moveBoo(dt: number): void {
-    if (this.grounded && this.t <= this.wantJumpUntil) {
+    if (this.grounded && this.t >= this.upAt && this.t <= this.wantJumpUntil) {
       this.vy = CONFIG.jumpSpeed;
       this.grounded = false;
       this.canDouble = true;
@@ -130,8 +147,15 @@ export class Run {
     } else if (!this.grounded && this.canDouble && this.t <= this.wantJumpUntil) {
       this.vy = CONFIG.doubleJumpSpeed;
       this.canDouble = false;
+      this.canSlide = true;
       this.wantJumpUntil = -1;
       this.events.push({ type: 'jump', double: true });
+    } else if (!this.grounded && this.canSlide && this.t <= this.wantJumpUntil) {
+      this.vy = -CONFIG.slide.diveSpeed;
+      this.canSlide = false;
+      this.diving = true;
+      this.wantJumpUntil = -1;
+      this.events.push({ type: 'slide' });
     }
     if (this.grounded) return;
     this.y += this.vy * dt - (CONFIG.gravity * dt * dt) / 2;
@@ -140,6 +164,12 @@ export class Run {
       this.y = 0;
       this.vy = 0;
       this.grounded = true;
+      this.canSlide = false;
+      if (this.diving) {
+        this.diving = false;
+        this.slideUntil = this.t + CONFIG.slide.lasts;
+        this.upAt = this.slideUntil + CONFIG.slide.getUp;
+      }
       this.events.push({ type: 'land' });
     }
   }
@@ -182,7 +212,7 @@ export class Run {
   }
 
   private add(kind: Kind, arrive: number, speed: number, hop: number, v = speed * KINDS[kind].speed): void {
-    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, state: 'coming', ghosted: false, bumpedAt: 0 });
+    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, state: 'coming', ghosted: false, hitAt: 0 });
   }
 
   private checkRollers(): void {
@@ -194,7 +224,12 @@ export class Run {
       const middle = o.r + hopHeight(o, this.t);
       const dy = Math.max(0, this.y - middle, middle - (this.y + CONFIG.playerHeight));
       if (dx * dx + dy * dy < r * r) {
-        if (this.safe) {
+        if (this.sliding) {
+          o.state = 'knocked';
+          o.hitAt = this.t;
+          this.events.push({ type: 'knock', roller: o });
+          this.earn(o);
+        } else if (this.safe) {
           o.ghosted = true;
         } else {
           this.bump(o);
@@ -203,16 +238,20 @@ export class Run {
       } else if (d < -(CONFIG.playerHalfWidth + r)) {
         o.state = 'cleared';
         if (o.ghosted) continue;
-        this.score++;
-        this.events.push({ type: 'clear', roller: o, score: this.score, cheer: this.score % CONFIG.cheerEvery === 0 });
+        this.earn(o);
       }
     }
-    this.rollers = this.rollers.filter((o) => (o.state === 'bumped' ? this.t - o.bumpedAt < 2 : this.distance(o) > -900));
+    this.rollers = this.rollers.filter((o) => (o.state === 'bumped' || o.state === 'knocked' ? this.t - o.hitAt < 2 : this.distance(o) > -900));
+  }
+
+  private earn(o: Roller): void {
+    this.score++;
+    this.events.push({ type: 'clear', roller: o, score: this.score, cheer: this.score % CONFIG.cheerEvery === 0 });
   }
 
   private bump(o: Roller): void {
     o.state = 'bumped';
-    o.bumpedAt = this.t;
+    o.hitAt = this.t;
     this.lives--;
     this.safeUntil = this.t + CONFIG.safeAfterBump * this.pace;
     this.events.push({ type: 'bump', roller: o, lives: this.lives });

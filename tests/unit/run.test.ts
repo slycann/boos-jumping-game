@@ -44,35 +44,44 @@ function play(run: Run, until: number, error = () => 0): RunEvent[] {
 }
 
 describe('jumping', () => {
-  it('jumps once more in the air, but not a third time', () => {
+  const steps = (run: Run, n: number) => Array.from({ length: n }, () => run.step(DT)).flat().map((e) => e.type);
+
+  it('jumps once more in the air, and a third press dives into a slide', () => {
     const run = new Run(seeded(1));
     run.jump();
-    run.step(DT);
-    expect(run.grounded).toBe(false);
-    for (let i = 0; i < 30; i++) run.step(DT);
+    expect(steps(run, 25)).toEqual(['jump']);
+    expect(run.sliding).toBe(false);
     run.jump();
     expect(run.step(DT)).toContainEqual({ type: 'jump', double: true });
-    for (let i = 0; i < 20; i++) run.step(DT);
+    steps(run, 20);
+    expect(run.sliding).toBe(false);
     run.jump();
-    const vy = run.vy;
-    run.step(DT);
-    expect(run.vy).toBeLessThan(vy);
-    for (let i = 0; i < 110; i++) run.step(DT);
-    expect(run.grounded).toBe(true);
-    expect(run.y).toBe(0);
+    expect(steps(run, 30)).toEqual(['slide', 'land']);
+    expect(run.grounded && run.sliding).toBe(true);
   });
 
-  it('remembers a press made just before landing from a double jump', () => {
+  it('never slides from one or two presses', () => {
     const run = new Run(seeded(1));
     run.jump();
-    run.step(DT);
+    steps(run, 30);
     run.jump();
-    run.step(DT);
-    while (run.vy > 0 || run.y > 40) run.step(DT);
+    expect(steps(run, 140)).toEqual(['jump', 'land']);
+    expect(run.sliding).toBe(false);
+  });
+
+  it('cannot jump while sliding or getting up, but remembers a press made just before', () => {
+    const run = new Run(seeded(1));
+    for (let i = 0; i < 3; i++) {
+      run.jump();
+      run.step(DT);
+    }
+    while (!run.grounded) run.step(DT);
     run.jump();
-    const events: RunEvent[] = [];
-    for (let i = 0; i < 15; i++) events.push(...run.step(DT));
-    expect(events.map((e) => e.type)).toEqual(['land', 'jump']);
+    expect(steps(run, 20)).toEqual([]);
+    while (!run.gettingUp) run.step(DT);
+    steps(run, 25);
+    run.jump();
+    expect(steps(run, 15)).toEqual(['jump']);
   });
 
   it('clears anything that only rolls with one jump', () => {
@@ -86,7 +95,7 @@ describe('high bouncers', () => {
   const facing = (kind: Kind, v: number) => {
     const run = new Run(seeded(1));
     run.step(DT);
-    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop: CONFIG.highHop.height, state: 'coming', ghosted: false, bumpedAt: 0 }];
+    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop: CONFIG.highHop.height, state: 'coming', ghosted: false, hitAt: 0 }];
     return run;
   };
   const bumps = (run: Run, presses: number[]) => {
@@ -113,6 +122,47 @@ describe('high bouncers', () => {
     const cleared = play(new Run(seeded(6)), 60).filter((e) => e.type === 'clear');
     expect(cleared.filter((e) => needsDouble(e.roller)).length).toBeGreaterThan(5);
     expect(cleared.slice(0, CONFIG.highHop.from).some((e) => needsDouble(e.roller))).toBe(false);
+  });
+});
+
+describe('the slide', () => {
+  const meet = (kind: Kind, hop: number, v: number) => {
+    const run = new Run(seeded(1));
+    run.step(DT);
+    run.rollers = [{ id: 999, kind, r: KINDS[kind].r, v, arrive: 1.5, look: 0, hop, state: 'coming', ghosted: false, hitAt: 0 }];
+    return run;
+  };
+
+  it.each(Object.keys(KINDS) as Kind[])('knocks out a %s, rolling or bouncing, for one point and no heart', (kind) => {
+    for (const hop of [0, CONFIG.lowHop.height, CONFIG.highHop.height]) {
+      for (const v of [CONFIG.startSpeed, CONFIG.maxSpeed]) {
+        const run = meet(kind, hop, v);
+        const presses = [0.95, 1.1, 1.2];
+        const events: RunEvent[] = [];
+        while (run.t < 2.1) {
+          if (presses.length && run.t >= presses[0]) {
+            run.jump();
+            presses.shift();
+          }
+          events.push(...run.step(DT));
+        }
+        expect(events.filter((e) => e.type === 'knock')).toHaveLength(1);
+        expect(run.score).toBe(1);
+        expect(run.lives).toBe(CONFIG.lives);
+      }
+    }
+  });
+
+  it('does not make pressing nonstop a way to win', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const run = new Run(seeded(seed * 97));
+      for (let i = 0; i < 120 * 180 && !run.over; i++) {
+        if (i % 12 === 0) run.jump();
+        run.step(DT);
+      }
+      expect(run.over, `seed ${seed}`).toBe(true);
+      expect(run.score).toBeLessThan(60);
+    }
   });
 });
 

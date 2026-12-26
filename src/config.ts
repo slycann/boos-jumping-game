@@ -10,6 +10,14 @@ export const CONFIG = {
   jumpSpeed: 900,
   /** The second jump, pressed in the air. Together they reach about 285. */
   doubleJumpSpeed: 860,
+  /** The third press in the air: Boo dives down and slides, knocking out whatever she touches. */
+  slide: {
+    diveSpeed: 1700,
+    /** Seconds of sliding once she reaches the grass. */
+    lasts: 0.6,
+    /** Seconds to get back up. She can be bumped and can't jump, so tapping nonstop is not a way to win. */
+    getUp: 0.28,
+  },
   /** A press this many seconds before landing still counts as a jump. */
   jumpBuffer: 0.14,
 
