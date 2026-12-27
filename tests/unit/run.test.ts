@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG, KINDS, type Kind, type Power } from '../../src/config';
+import { CONFIG, isLarge, isPlant, KINDS, LARGE, type LargeKind, type Power, type SmallKind as Kind } from '../../src/config';
 import { grown, needsDouble, Run, type RunEvent } from '../../src/game/run';
 
 const DT = 1 / 120;
@@ -18,6 +18,36 @@ const DOUBLE_UP = UP + CONFIG.doubleJumpSpeed / CONFIG.gravity;
 /** Halfway through the part of a double jump that is higher than a small object. */
 const FLIGHT_MIDDLE = 0.567;
 
+const LARGES = Object.keys(LARGE) as LargeKind[];
+
+/** One large thing reaching Boo at 1.2 seconds, with presses at the given times. */
+function meetLarge(kind: LargeKind, presses: number[], setUp: (run: Run) => void = () => {}) {
+  const run = new Run(seeded(1));
+  run.step(DT);
+  Object.assign(run, { nextArrival: 1e9, weatherIn: 1e9 });
+  run.rollers = [{ id: 999, kind, r: 100, v: CONFIG.large.speed, arrive: 1.2, look: 0, hop: 0, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 }];
+  setUp(run);
+  const left = [...presses];
+  const events: RunEvent[] = [];
+  while (run.t < 2.4) {
+    if (left.length && run.t >= left[0]) {
+      run.jump();
+      left.shift();
+    }
+    events.push(...run.step(DT));
+  }
+  return { run, types: events.map((e) => e.type) };
+}
+
+/** All the moments for the first press (compared with arrival) that clear it, with the second press at the top. */
+const goodStarts = Object.fromEntries(
+  LARGES.map((kind) => {
+    const all = Array.from({ length: 72 }, (_, i) => -0.9 + i * DT);
+    return [kind, all.filter((at) => !meetLarge(kind, [1.2 + at, 1.2 + at + UP]).types.includes('bump'))];
+  }),
+) as Record<LargeKind, number[]>;
+const bestStart = (kind: LargeKind) => (goodStarts[kind][0] + goodStarts[kind].at(-1)!) / 2;
+
 /** Plays by aiming the top of a jump (or double jump) at each object or pair, off by `error` seconds. */
 function play(run: Run, until: number, error = () => 0): RunEvent[] {
   // Slipping is luck and power-ups help. These games check timing, so they leave both out.
@@ -28,11 +58,15 @@ function play(run: Run, until: number, error = () => 0): RunEvent[] {
   let presses: number[] = [];
   while (run.score < until && !run.over && run.t < 1500) {
     const next = run.rollers.find((o) => o.state === 'coming' && !aimed.has(o.id));
-    if (next && !presses.length && next.arrive - run.t < 0.75) {
+    if (next && !presses.length && next.arrive - run.t < 0.85) {
       const group = run.rollers.filter((o) => o.id >= next.id && o.id < next.id + next.row);
       for (const o of group) aimed.add(o.id);
       const middle = (next.arrive + group[group.length - 1].arrive) / 2;
-      if (needsDouble(next)) {
+      if (isLarge(next.kind)) {
+        // These allow about 0.06 seconds either way in all, so the two errors together stay within 0.05.
+        const first = next.arrive + bestStart(next.kind) + error() / 2;
+        presses = [first, first + UP + error() / 2];
+      } else if (needsDouble(next)) {
         // Over a row, center the whole flight. Over a high bouncer, center its highest point.
         const first = middle - (next.row > 2 ? FLIGHT_MIDDLE : DOUBLE_UP) + error();
         presses = [first, first + UP + error()];
@@ -172,6 +206,59 @@ describe('the slide', () => {
   });
 });
 
+describe('large ones', () => {
+  it.each(LARGES)('%s takes a double jump at just the right moment', (kind) => {
+    // About an eighth of a second to get the first press right.
+    const window = goodStarts[kind].length * DT;
+    expect(window).toBeGreaterThan(0.1);
+    expect(window).toBeLessThan(0.16);
+    expect(meetLarge(kind, []).types).toContain('bump');
+    for (let at = 0.1; at < 1.3; at += 0.02) expect(meetLarge(kind, [at]).types, `one jump at ${at}`).toContain('bump');
+  });
+
+  it.each(LARGES)('%s cannot be knocked out by a slide', (kind) => {
+    const { run, types } = meetLarge(kind, [0.65, 0.8, 0.9]);
+    expect(types).toContain('slide');
+    expect(types).not.toContain('knock');
+    expect(types.filter((e) => e === 'bump')).toHaveLength(1);
+    expect(run.score).toBe(0);
+  });
+
+  it.each(LARGES)('%s gives way to rainbow power, and a bubble blocks it', (kind) => {
+    const rainbow = meetLarge(kind, [], (run) => (run.rainbowLeft = 5));
+    expect(rainbow.types).toContain('knock');
+    expect(rainbow.run.lives).toBe(CONFIG.lives);
+    const bubble = meetLarge(kind, [], (run) => (run.bubble = true));
+    expect(bubble.types).toContain('pop');
+    expect(bubble.types).not.toContain('bump');
+  });
+
+  it('come up periodically, each kind once before any repeats, and small ones fill the rest', () => {
+    const cleared = play(new Run(seeded(21)), 170).filter((e) => e.type === 'clear');
+    const at = cleared.flatMap((e, i) => (isLarge(e.roller.kind) ? [i] : []));
+    expect(at[0]).toBeGreaterThanOrEqual(CONFIG.large.from);
+    expect(at.length).toBeGreaterThan(8);
+    at.slice(1).forEach((n, i) => expect(n - at[i]).toBeGreaterThan(5));
+    expect(new Set(at.slice(0, LARGES.length).map((i) => cleared[i].roller.kind)).size).toBe(LARGES.length);
+  });
+
+  it('never start out while it is snowing', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const run = new Run(seeded(seed * 13));
+      run.safeUntil = Infinity;
+      const known = new Set<number>();
+      for (let i = 0; i < 120 * 120; i++) {
+        run.score = 40;
+        run.step(DT);
+        for (const o of run.rollers) {
+          if (!known.has(o.id) && isLarge(o.kind)) expect(run.snow).toBeLessThan(1);
+          known.add(o.id);
+        }
+      }
+    }
+  });
+});
+
 describe('rows of five', () => {
   /** Faces one row and reports whether Boo gets over all of it. */
   const clears = (v: number, presses: number[]) => {
@@ -219,7 +306,7 @@ describe('plants', () => {
         seen.push((e.roller.arrive - e.roller.poppedAt!) / CONFIG.sprout.pop);
         expect(grown(e.roller, e.roller.poppedAt!)).toBe(0);
       }
-      return e.type === 'clear' && KINDS[e.roller.kind].sprout;
+      return e.type === 'clear' && isPlant(e.roller.kind);
     });
     expect(cleared.length).toBeGreaterThan(5);
     // Normally the same warning, and proportionally more game time in a storm.

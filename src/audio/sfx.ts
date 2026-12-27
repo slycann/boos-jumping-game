@@ -92,6 +92,17 @@ class Sfx {
     this.tone(150, 0.16, 'sine', 0.2 * vol, 0, 290);
   }
 
+  /** A heavy step of something large, louder as it gets close. */
+  stomp(vol: number): void {
+    this.tone(95, 0.18, 'sine', 0.42 * vol, 0, 48);
+    this.noise(0.1, 0.3 * vol, 260);
+  }
+
+  /** Clearing something large. */
+  huge(): void {
+    [0, 7, 12, 19].forEach((s, i) => this.tone(392 * Math.pow(2, s / 12), 0.22, 'triangle', 0.22, i * 0.06));
+  }
+
   /** Dirt rustling just before a plant shoots up. */
   rustle(): void {
     this.noise(0.22, 0.3, 420);

@@ -69,6 +69,17 @@ export const CONFIG = {
     speed: 0.68,
   },
 
+  /** Big animals and giant objects. How exact the jump must be is set by `scale` in LARGE below. */
+  large: {
+    from: 12,
+    /** Objects between one and the next. */
+    between: { min: 7, max: 11 },
+    /** They keep one speed all game, so the timing to learn stays the same. */
+    speed: 640,
+    /** Extra seconds on both sides. */
+    room: 0.5,
+  },
+
   /** Low bounces: one well-timed jump still clears them. */
   lowHop: { from: 5, chance: 0.25, height: 40 },
   /** High bounces: too high for one jump, too low to run under, so they take a double jump. */
@@ -127,15 +138,43 @@ export const CONFIG = {
 /** heart: one more heart. rainbow: nothing hurts. bubble: blocks one bump. double: jumps count twice. */
 export type Power = 'heart' | 'rainbow' | 'bubble' | 'double';
 
-export type Kind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon' | 'mushroom' | 'sunflower';
+/** Small things can be jumped, and knocked out with a slide. */
+export type SmallKind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon' | 'mushroom' | 'sunflower';
+/** Large things take a near-perfect double jump, and a slide does nothing to them. */
+export type LargeKind = 'elephant' | 'cow' | 'hippo' | 'snail' | 'bale' | 'pumpkin';
+export type Kind = SmallKind | LargeKind;
 
-/** Size (radius), roll speed compared with the others, and how many jumps before it can appear. */
-export const KINDS: Record<Kind, { r: number; speed: number; from: number; small: boolean; sprout?: boolean }> = {
-  egg: { r: 27, speed: 0.94, from: 0, small: true },
-  ball: { r: 32, speed: 1, from: 0, small: true },
-  tire: { r: 42, speed: 1.08, from: 3, small: false },
-  yarn: { r: 29, speed: 0.97, from: 8, small: true },
-  mushroom: { r: 32, speed: CONFIG.sprout.speed, from: 0, small: false, sprout: true },
-  sunflower: { r: 33, speed: CONFIG.sprout.speed, from: 0, small: false, sprout: true },
-  melon: { r: 38, speed: 1.04, from: 14, small: false },
+/** Size (radius), roll speed compared with the others, how many jumps before it can appear, and if it can come in pairs and rows. */
+export const KINDS: Record<SmallKind, { r: number; speed: number; from: number; groups: boolean; sprout?: boolean }> = {
+  egg: { r: 27, speed: 0.94, from: 0, groups: true },
+  ball: { r: 32, speed: 1, from: 0, groups: true },
+  tire: { r: 42, speed: 1.08, from: 3, groups: false },
+  yarn: { r: 29, speed: 0.97, from: 8, groups: true },
+  mushroom: { r: 32, speed: CONFIG.sprout.speed, from: 0, groups: false, sprout: true },
+  sunflower: { r: 33, speed: CONFIG.sprout.speed, from: 0, groups: false, sprout: true },
+  melon: { r: 38, speed: 1.04, from: 14, groups: false },
 };
+
+export interface Large {
+  name: string;
+  /** Size compared with how it is drawn. This also sets how exact the jump must be. */
+  scale: number;
+  /** Height as drawn, before scaling. */
+  tall: number;
+  /** Radius, for things that roll. */
+  rolls?: number;
+  /** Circles that bump Boo: sideways from its middle (positive is its back end), height and radius, before scaling. */
+  hits: readonly (readonly [x: number, y: number, r: number])[];
+}
+
+export const LARGE: Record<LargeKind, Large> = {
+  elephant: { name: 'Elephant', scale: 1.18, tall: 188, hits: [[-62, 138, 41], [5, 122, 58], [50, 118, 58]] },
+  cow: { name: 'Cow', scale: 1.15, tall: 195, hits: [[-80, 146, 34], [-10, 114, 52], [56, 114, 52]] },
+  hippo: { name: 'Hippo', scale: 1.19, tall: 190, hits: [[-60, 142, 38], [-84, 112, 34], [5, 110, 66], [52, 106, 62]] },
+  snail: { name: 'Giant snail', scale: 1.36, tall: 194, hits: [[26, 108, 80], [-92, 76, 28]] },
+  bale: { name: 'Giant hay bale', scale: 1.37, tall: 190, rolls: 95, hits: [[0, 95, 88]] },
+  pumpkin: { name: 'Giant pumpkin', scale: 1.37, tall: 190, rolls: 95, hits: [[0, 95, 88]] },
+};
+
+export const isLarge = (kind: Kind): kind is LargeKind => kind in LARGE;
+export const isPlant = (kind: Kind): boolean => !isLarge(kind) && !!KINDS[kind].sprout;

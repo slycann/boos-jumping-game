@@ -30,7 +30,7 @@ const BOOT = '#ffd23f';
 
 type C = CanvasRenderingContext2D;
 
-function blob(c: C, x: number, y: number, rx: number, ry: number, fill: string, rot = 0, line = 3): void {
+export function blob(c: C, x: number, y: number, rx: number, ry: number, fill: string, rot = 0, line = 3): void {
   c.beginPath();
   c.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
   c.fillStyle = fill;
@@ -43,7 +43,7 @@ function blob(c: C, x: number, y: number, rx: number, ry: number, fill: string, 
 }
 
 /** A round-ended limb: an outline stroke with a colored stroke on top. */
-function limb(c: C, pts: [number, number][], w: number, color: string): void {
+export function limb(c: C, pts: [number, number][], w: number, color: string): void {
   c.beginPath();
   c.moveTo(...pts[0]);
   if (pts.length === 3) c.quadraticCurveTo(...pts[1], ...pts[2]);

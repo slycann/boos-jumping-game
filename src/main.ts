@@ -1,10 +1,11 @@
 import './styles.css';
 import { drawAura, drawGift, drawParty, drawShield, drawStreaks, PARTY_LASTS } from './art/gifts';
 import { drawFront, drawMeadow, drawRain, drawSnow, paintMeadow, type View } from './art/meadow';
+import { drawLarge } from './art/large';
 import { drawDirt, drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
-import { CONFIG, KINDS, type Power } from './config';
+import { CONFIG, isLarge, isPlant, LARGE, type LargeKind, type Power } from './config';
 import { grown, hopHeight, needsDouble, Run, type Roller, type RunEvent } from './game/run';
 import { save } from './save';
 
@@ -231,12 +232,18 @@ function handle(e: RunEvent): void {
     } else {
       sfx.clear(e.score);
       if (e.roller.state === 'knocked') return;
+      if (isLarge(e.roller.kind)) {
+        sfx.huge();
+        announce('Huge jump!');
+        burst(x, view.ground - run.y - 20, 30, 420);
+      }
       burst(x - 50, view.ground - 40, 7, 190);
     }
   } else if (e.type === 'bump') {
     bumpedAt = clock;
     sfx.bump();
     showHud();
+    if (isLarge(e.roller.kind) && run.sliding) announce('Too big to slide!');
   } else if (e.type === 'sprout') {
     sfx.sprout();
     const at = x + run.distance(e.roller);
@@ -380,12 +387,43 @@ function drawPlant(o: Roller, x: number): void {
   ctx.restore();
 }
 
+/** Large ones walk or roll on past her, even after a bump. Only rainbow power sends one flying. */
+function drawBig(o: Roller, kind: LargeKind, x0: number, d: number): void {
+  const walked = run.over ? (clock - bumpedAt) * o.v : 0;
+  let x = x0 + d - walked;
+  let lift = 0;
+  let turn = 0;
+  if (o.state === 'knocked') {
+    const s = run.t - o.hitAt;
+    x = x0 + 90 + s * 900;
+    lift = Math.max(0, s * 1000 - s * s * 1000);
+    turn = s * 7;
+  }
+  const { hits, scale: size } = LARGE[kind];
+  const half = Math.max(...hits.map(([hx, , r]) => Math.abs(hx) + r)) * size;
+  const far = Math.max(0.5, 1 - lift / 500);
+  ctx.fillStyle = 'rgba(24,48,18,0.45)';
+  ctx.beginPath();
+  ctx.ellipse(x, view.ground + 5, half * far, 13 * far, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(x, view.ground + 4 - lift - o.r);
+  ctx.rotate(turn);
+  ctx.translate(0, o.r);
+  drawLarge(ctx, kind, walked - d, clock);
+  ctx.restore();
+}
+
 function drawRollers(x0: number): void {
   for (const o of run.rollers) {
     const d = run.distance(o);
-    if (d > reach() + 60) continue;
+    if (d > reach() + (isLarge(o.kind) ? 190 : 60)) continue;
     let x = x0 + d;
-    if (KINDS[o.kind].sprout && (o.state === 'coming' || o.state === 'cleared')) {
+    if (isLarge(o.kind)) {
+      drawBig(o, o.kind, x0, d);
+      continue;
+    }
+    if (isPlant(o.kind) && (o.state === 'coming' || o.state === 'cleared')) {
       drawPlant(o, x);
       continue;
     }
@@ -567,7 +605,16 @@ function hintAndBounce(dt: number): void {
       noticed.add(o.id);
       announce('Five in a row!');
     }
-    if (KINDS[o.kind].sprout && soon < CONFIG.sprout.wiggle && !noticed.has(o.id)) {
+    if (isLarge(o.kind) && o.state === 'coming') {
+      if (soon < 1.7 && !noticed.has(o.id)) {
+        noticed.add(o.id);
+        announce(`${LARGE[o.kind].name}! Jump twice!`);
+      }
+      // Heavy steps that get louder
+      const steps = (t: number) => Math.floor((o.arrive - t) / 0.24);
+      if (soon > 0 && soon < 1.9 && steps(run.t + dt) !== steps(run.t)) sfx.stomp(1 - soon / 2.4);
+    }
+    if (isPlant(o.kind) && soon < CONFIG.sprout.wiggle && !noticed.has(o.id)) {
       noticed.add(o.id);
       sfx.rustle();
     }

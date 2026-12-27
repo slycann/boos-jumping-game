@@ -1,5 +1,5 @@
 // One game, from first step to last bump. No drawing or browser code here, so it can be tested.
-import { CONFIG, KINDS, type Kind, type Power } from '../config';
+import { CONFIG, isLarge, isPlant, KINDS, LARGE, type Kind, type LargeKind, type Power, type SmallKind } from '../config';
 
 export interface Roller {
   id: number;
@@ -16,6 +16,7 @@ export interface Roller {
   row: number;
   /** For plants: when it shot out of the ground, or null while it is still under it. */
   poppedAt: number | null;
+  /** A large one that bumped her just keeps going. */
   state: 'coming' | 'cleared' | 'bumped' | 'knocked';
   /** She passed through it while flashing, so it earns nothing. */
   ghosted: boolean;
@@ -58,11 +59,11 @@ export function hopHeight(o: Roller, t: number): number {
   return Math.max(0, o.hop - (CONFIG.hopGravity * fromTop * fromTop) / 2);
 }
 
-export const needsDouble = (o: Roller) => o.hop >= CONFIG.highHop.height || o.row >= CONFIG.rush.count;
+export const needsDouble = (o: Roller) => isLarge(o.kind) || o.hop >= CONFIG.highHop.height || o.row >= CONFIG.rush.count;
 
 /** Size from 0 (still underground) to 1. Only plants grow; everything else is always full size. */
 export function grown(o: Roller, t: number): number {
-  if (!KINDS[o.kind].sprout) return 1;
+  if (!isPlant(o.kind)) return 1;
   return o.poppedAt === null ? 0 : Math.min(1, (t - o.poppedAt) / CONFIG.sprout.grow);
 }
 
@@ -108,6 +109,9 @@ export class Run {
   private nextId = 1;
   private hadHighHop = false;
   private hadRush = false;
+  /** Objects until the next large one, and the large kinds still to come before any repeats. */
+  private largeIn = 0;
+  private larges: LargeKind[] = [];
   private weather: Weather = 'storm';
   private badWeather = false;
   /** Real seconds until the weather turns, or starts to clear. */
@@ -279,20 +283,21 @@ export class Run {
 
   private plan(): void {
     // An object must be planned before it is due on screen, even the slowest one.
-    const lead = this.reach / (this.speed * 0.9) + 0.1;
+    const lead = (this.reach + 120) / Math.min(this.speed * 0.9, CONFIG.large.speed) + 0.1;
     while (this.nextArrival - this.t < lead) {
       if (this.giftsOn && this.giftIn <= 0) {
         this.planGift();
         continue;
       }
       this.giftIn--;
+      this.largeIn--;
       if (this.planSpecial()) continue;
       const kind = this.pick(false);
       const hop = this.pickHop(kind);
       const high = hop >= CONFIG.highHop.height;
       if (high) this.nextArrival += CONFIG.highHopRoom;
       this.add(kind, this.nextArrival, this.speed, hop);
-      if (!hop && KINDS[kind].small && this.score >= CONFIG.pairsFrom && this.random() < CONFIG.pairChance) {
+      if (!hop && KINDS[kind].groups && this.score >= CONFIG.pairsFrom && this.random() < CONFIG.pairChance) {
         const first = this.rollers[this.rollers.length - 1];
         first.row = 2;
         this.nextArrival += CONFIG.pairGap;
@@ -309,9 +314,17 @@ export class Run {
     return lerp(min, max, this.random()) + (this.badWeather && this.weather === 'snow' ? CONFIG.snow.room : 0);
   }
 
-  /** Now and then, a row of five or a plant takes the next spot. */
+  /** Now and then, something large, a row of five or a plant takes the next spot. */
   private planSpecial(): boolean {
-    const { rush, sprout, highHopRoom } = CONFIG;
+    const { rush, sprout, large, highHopRoom } = CONFIG;
+    // Not in snow: a slip would make even a perfect jump fail.
+    if (this.score >= large.from && this.largeIn <= 0 && !(this.badWeather && this.weather === 'snow')) {
+      this.largeIn = Math.round(this.between(large.between));
+      this.nextArrival += large.room;
+      this.add(this.pickLarge(), this.nextArrival, this.speed, 0);
+      this.nextArrival += this.gap() + large.room;
+      return true;
+    }
     if (this.score >= rush.from && (!this.hadRush || this.random() < rush.chance)) {
       this.hadRush = true;
       this.nextArrival += highHopRoom;
@@ -331,42 +344,50 @@ export class Run {
     return false;
   }
 
-  private pick(smallOnly: boolean): Kind {
-    const open = (Object.keys(KINDS) as Kind[]).filter((k) => !KINDS[k].sprout && KINDS[k].from <= this.score && (!smallOnly || KINDS[k].small));
+  /** Goes through all the large kinds in a random order before any comes back. */
+  private pickLarge(): LargeKind {
+    if (!this.larges.length) this.larges = Object.keys(LARGE) as LargeKind[];
+    return this.larges.splice(Math.min(this.larges.length - 1, Math.floor(this.random() * this.larges.length)), 1)[0];
+  }
+
+  private pick(groupsOnly: boolean): SmallKind {
+    const open = (Object.keys(KINDS) as SmallKind[]).filter((k) => !KINDS[k].sprout && KINDS[k].from <= this.score && (!groupsOnly || KINDS[k].groups));
     return open[Math.min(open.length - 1, Math.floor(this.random() * open.length))];
   }
 
-  private pickHop(kind: Kind): number {
+  private pickHop(kind: SmallKind): number {
     const { lowHop, highHop } = CONFIG;
     // A bouncing egg is so small that a perfect single jump could almost clear it, so eggs only bounce low.
     if (kind !== 'egg' && this.score >= highHop.from && (!this.hadHighHop || this.random() < highHop.chance)) {
       this.hadHighHop = true;
       return highHop.height;
     }
-    if (KINDS[kind].small && this.score >= lowHop.from && this.random() < lowHop.chance) return lowHop.height;
+    if (KINDS[kind].groups && this.score >= lowHop.from && this.random() < lowHop.chance) return lowHop.height;
     return 0;
   }
 
-  private add(kind: Kind, arrive: number, speed: number, hop: number, v = speed * KINDS[kind].speed): void {
-    this.rollers.push({ id: this.nextId++, kind, r: KINDS[kind].r, v, arrive, look: this.random(), hop, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 });
+  private add(kind: Kind, arrive: number, speed: number, hop: number, v = isLarge(kind) ? CONFIG.large.speed : speed * KINDS[kind].speed): void {
+    const r = isLarge(kind) ? (LARGE[kind].tall * LARGE[kind].scale) / 2 : KINDS[kind].r;
+    this.rollers.push({ id: this.nextId++, kind, r, v, arrive, look: this.random(), hop, row: 1, poppedAt: null, state: 'coming', ghosted: false, hitAt: 0 });
   }
 
   private checkRollers(): void {
     for (const o of this.rollers) {
       if (o.state !== 'coming') continue;
       const d = this.distance(o);
-      if (KINDS[o.kind].sprout && o.poppedAt === null) {
+      if (isPlant(o.kind) && o.poppedAt === null) {
         if (o.arrive - this.t > CONFIG.sprout.pop * this.pace) continue;
         o.poppedAt = this.t;
         this.events.push({ type: 'sprout', roller: o });
       }
       const size = o.r * grown(o, this.t);
-      const r = size * CONFIG.forgiveness;
-      const dx = Math.max(0, Math.abs(d) - CONFIG.playerHalfWidth);
-      const middle = size + hopHeight(o, this.t);
-      const dy = Math.max(0, this.y - middle, middle - (this.y + CONFIG.playerHeight));
-      if (dx * dx + dy * dy < r * r) {
-        if (this.sliding || this.rainbowLeft > 0) {
+      const large = isLarge(o.kind);
+      const circles = isLarge(o.kind)
+        ? LARGE[o.kind].hits.map((hit) => hit.map((n) => n * LARGE[o.kind as LargeKind].scale))
+        : [[0, size + hopHeight(o, this.t), size * CONFIG.forgiveness]];
+      const back = Math.max(...circles.map(([x, , r]) => x + r));
+      if (circles.some(([x, y, r]) => this.touches(d + x, y, r))) {
+        if ((this.sliding && !large) || this.rainbowLeft > 0) {
           o.state = 'knocked';
           o.hitAt = this.t;
           this.events.push({ type: 'knock', roller: o });
@@ -376,20 +397,27 @@ export class Run {
         } else if (this.bubble) {
           this.bubble = false;
           this.safeUntil = this.t + CONFIG.safeAfterPower * this.pace;
-          o.state = 'knocked';
+          o.state = large ? 'bumped' : 'knocked';
           o.hitAt = this.t;
           this.events.push({ type: 'pop', roller: o });
         } else {
           this.bump(o);
           if (this.over) return;
         }
-      } else if (d < -(CONFIG.playerHalfWidth + r)) {
+      } else if (d < -(CONFIG.playerHalfWidth + back)) {
         o.state = 'cleared';
         if (o.ghosted) continue;
         this.earn(o);
       }
     }
-    this.rollers = this.rollers.filter((o) => (o.state === 'bumped' || o.state === 'knocked' ? this.t - o.hitAt < 2 : this.distance(o) > -900));
+    this.rollers = this.rollers.filter((o) => (o.state === 'knocked' || (o.state === 'bumped' && !isLarge(o.kind)) ? this.t - o.hitAt < 2 : this.distance(o) > -900));
+  }
+
+  /** Whether Boo overlaps a circle `dx` ahead of her with its center `height` above the grass. */
+  private touches(dx: number, height: number, r: number): boolean {
+    const x = Math.max(0, Math.abs(dx) - CONFIG.playerHalfWidth);
+    const y = Math.max(0, this.y - height, height - (this.y + CONFIG.playerHeight));
+    return x * x + y * y < r * r;
   }
 
   private earn(o: Roller): void {
