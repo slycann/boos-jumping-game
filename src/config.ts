@@ -2,6 +2,26 @@
 // the screen is usually 720 units tall, and Boo is about 125 units tall.
 export const CONFIG = {
   lives: 3,
+  /** Extra hearts can go this high. */
+  maxLives: 5,
+  /** Every this many jumps earns a heart. */
+  heartEvery: 25,
+
+  /** Power-ups. They race in so fast that the way to catch one is to stand still. */
+  gift: {
+    speed: 1500,
+    r: 32,
+    /** Height of its center: Boo's tummy. Jumping goes over it. */
+    height: 60,
+    /** Objects before the first one, and between later ones. */
+    first: 4,
+    between: { min: 7, max: 12 },
+  },
+  /** Real seconds. */
+  rainbowLasts: 7,
+  doubleLasts: 10,
+  /** Seconds of safety when the bubble pops or the rainbow runs out. */
+  safeAfterPower: 0.8,
   /** Seconds of flashing after a bump, when nothing can hurt her. */
   safeAfterBump: 1.5,
 
@@ -74,7 +94,9 @@ export const CONFIG = {
     lasts: { min: 9, max: 14 },
   },
   snow: {
-    lasts: { min: 8, max: 12 },
+    lasts: { min: 4, max: 6 },
+    /** Seconds to melt away. */
+    melt: 1,
     /** Chance that a jump from the slick ground turns into a slip. */
     slipChance: 0.39,
     /** Seconds she is down after a slip. Objects bump her as usual. */
@@ -101,6 +123,9 @@ export const CONFIG = {
   /** Bump size of an object compared with how it looks. */
   forgiveness: 0.78,
 } as const;
+
+/** heart: one more heart. rainbow: nothing hurts. bubble: blocks one bump. double: jumps count twice. */
+export type Power = 'heart' | 'rainbow' | 'bubble' | 'double';
 
 export type Kind = 'egg' | 'ball' | 'tire' | 'yarn' | 'melon' | 'mushroom' | 'sunflower';
 

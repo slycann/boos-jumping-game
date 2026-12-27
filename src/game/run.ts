@@ -1,5 +1,5 @@
 // One game, from first step to last bump. No drawing or browser code here, so it can be tested.
-import { CONFIG, KINDS, type Kind } from '../config';
+import { CONFIG, KINDS, type Kind, type Power } from '../config';
 
 export interface Roller {
   id: number;
@@ -23,6 +23,15 @@ export interface Roller {
   hitAt: number;
 }
 
+/** A power-up racing toward Boo. */
+export interface Gift {
+  id: number;
+  power: Power;
+  v: number;
+  arrive: number;
+  state: 'coming' | 'taken' | 'missed';
+}
+
 export type Weather = 'storm' | 'snow';
 
 export type RunEvent =
@@ -33,6 +42,9 @@ export type RunEvent =
   | { type: 'knock'; roller: Roller }
   | { type: 'weather'; kind: Weather; coming: boolean }
   | { type: 'slip' }
+  | { type: 'power'; power: Power }
+  | { type: 'heart' }
+  | { type: 'pop'; roller: Roller }
   | { type: 'clear'; roller: Roller; score: number; cheer: boolean }
   | { type: 'bump'; roller: Roller; lives: number }
   | { type: 'over' };
@@ -82,6 +94,14 @@ export class Run {
   safeUntil = 0;
   over = false;
   rollers: Roller[] = [];
+  gifts: Gift[] = [];
+  /** Turned off in tests that check timing alone. */
+  giftsOn = true;
+  /** Real seconds left of each power. */
+  rainbowLeft = 0;
+  doubleLeft = 0;
+  bubble = false;
+  private giftIn: number = CONFIG.gift.first;
 
   private wantJumpUntil = -1;
   private nextArrival = CONFIG.firstArrival;
@@ -128,7 +148,7 @@ export class Run {
   }
 
   /** Distance from Boo's center to the object's center (positive is still ahead). */
-  distance(o: Roller): number {
+  distance(o: { v: number; arrive: number }): number {
     return o.v * (o.arrive - this.t);
   }
 
@@ -143,8 +163,10 @@ export class Run {
     this.changeWeather(seconds);
     const dt = seconds * this.pace;
     this.t += dt;
+    this.wearOff(seconds);
     this.moveBoo(dt);
     this.plan();
+    this.checkGifts();
     this.checkRollers();
     return this.events;
   }
@@ -157,13 +179,58 @@ export class Run {
     const { build, between, snowChance } = CONFIG.weather;
     const toward = (level: number, on: boolean) => Math.max(0, Math.min(1, level + (on ? seconds : -seconds) / build));
     this.storm = toward(this.storm, this.badWeather && this.weather === 'storm');
-    this.snow = toward(this.snow, this.badWeather && this.weather === 'snow');
+    const snowing = this.badWeather && this.weather === 'snow';
+    this.snow = snowing ? toward(this.snow, true) : Math.max(0, this.snow - seconds / CONFIG.snow.melt);
     this.weatherIn -= seconds;
     if (this.weatherIn > 0) return;
     this.badWeather = !this.badWeather;
     if (this.badWeather) this.weather = this.random() < snowChance ? 'snow' : 'storm';
     this.weatherIn = build + this.between(this.badWeather ? CONFIG[this.weather].lasts : between);
     this.events.push({ type: 'weather', kind: this.weather, coming: this.badWeather });
+  }
+
+  private wearOff(seconds: number): void {
+    if (this.rainbowLeft > 0) {
+      this.rainbowLeft = Math.max(0, this.rainbowLeft - seconds);
+      if (!this.rainbowLeft) this.safeUntil = Math.max(this.safeUntil, this.t + CONFIG.safeAfterPower * this.pace);
+    }
+    this.doubleLeft = Math.max(0, this.doubleLeft - seconds);
+  }
+
+  private planGift(): void {
+    const { between, speed } = CONFIG.gift;
+    this.giftIn = Math.round(this.between(between));
+    // Hearts turn up more when they are needed, and never when she is full.
+    const hearts = this.lives >= CONFIG.maxLives ? 0 : this.lives < CONFIG.lives ? 3 : 1;
+    const bag: Power[] = [...Array<Power>(hearts).fill('heart'), 'rainbow', 'bubble', 'double'];
+    const power = bag[Math.min(bag.length - 1, Math.floor(this.random() * bag.length))];
+    this.gifts.push({ id: this.nextId++, power, v: speed, arrive: this.nextArrival, state: 'coming' });
+    this.nextArrival += this.gap();
+  }
+
+  private checkGifts(): void {
+    const { r, height } = CONFIG.gift;
+    for (const g of this.gifts) {
+      if (g.state !== 'coming') continue;
+      const d = this.distance(g);
+      const dx = Math.max(0, Math.abs(d) - CONFIG.playerHalfWidth);
+      const dy = Math.max(0, this.y - height);
+      if (dx * dx + dy * dy < r * r) {
+        g.state = 'taken';
+        this.take(g.power);
+      } else if (d < -(CONFIG.playerHalfWidth + r)) {
+        g.state = 'missed';
+      }
+    }
+    this.gifts = this.gifts.filter((g) => g.state !== 'taken' && this.distance(g) > -900);
+  }
+
+  private take(power: Power): void {
+    if (power === 'heart') this.lives = Math.min(CONFIG.maxLives, this.lives + 1);
+    else if (power === 'rainbow') this.rainbowLeft = CONFIG.rainbowLasts;
+    else if (power === 'double') this.doubleLeft = CONFIG.doubleLasts;
+    else this.bubble = true;
+    this.events.push({ type: 'power', power });
   }
 
   private moveBoo(dt: number): void {
@@ -214,6 +281,11 @@ export class Run {
     // An object must be planned before it is due on screen, even the slowest one.
     const lead = this.reach / (this.speed * 0.9) + 0.1;
     while (this.nextArrival - this.t < lead) {
+      if (this.giftsOn && this.giftIn <= 0) {
+        this.planGift();
+        continue;
+      }
+      this.giftIn--;
       if (this.planSpecial()) continue;
       const kind = this.pick(false);
       const hop = this.pickHop(kind);
@@ -294,13 +366,19 @@ export class Run {
       const middle = size + hopHeight(o, this.t);
       const dy = Math.max(0, this.y - middle, middle - (this.y + CONFIG.playerHeight));
       if (dx * dx + dy * dy < r * r) {
-        if (this.sliding) {
+        if (this.sliding || this.rainbowLeft > 0) {
           o.state = 'knocked';
           o.hitAt = this.t;
           this.events.push({ type: 'knock', roller: o });
           this.earn(o);
         } else if (this.safe) {
           o.ghosted = true;
+        } else if (this.bubble) {
+          this.bubble = false;
+          this.safeUntil = this.t + CONFIG.safeAfterPower * this.pace;
+          o.state = 'knocked';
+          o.hitAt = this.t;
+          this.events.push({ type: 'pop', roller: o });
         } else {
           this.bump(o);
           if (this.over) return;
@@ -315,8 +393,15 @@ export class Run {
   }
 
   private earn(o: Roller): void {
-    this.score++;
-    this.events.push({ type: 'clear', roller: o, score: this.score, cheer: this.score % CONFIG.cheerEvery === 0 });
+    const before = this.score;
+    this.score += this.doubleLeft > 0 ? 2 : 1;
+    // Counting by two can step right over a round number, so look at whether one was passed.
+    const passed = (every: number) => Math.floor(this.score / every) > Math.floor(before / every);
+    this.events.push({ type: 'clear', roller: o, score: this.score, cheer: passed(CONFIG.cheerEvery) });
+    if (passed(CONFIG.heartEvery) && this.lives < CONFIG.maxLives) {
+      this.lives++;
+      this.events.push({ type: 'heart' });
+    }
   }
 
   private bump(o: Roller): void {

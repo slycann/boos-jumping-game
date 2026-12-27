@@ -19,7 +19,9 @@ A 2D side-scrolling web game. Boo, a patchwork toy kitten in yellow rain boots, 
 - Mushrooms and sunflowers (after 4 jumps) shoot out of the ground right in front of Boo. The dirt wiggles for a moment first. One jump clears them. Settings are in `CONFIG.rush` and `CONFIG.sprout`.
 - A third press in the air makes Boo dive and slide. For about half a second she knocks out anything she touches, and each knock-out counts as one jump. Then she takes a moment to get up, when she can be bumped. Settings are in `CONFIG.slide`.
 - Storms and snow come at random, one at a time (the first after 15 to 35 seconds). Storms last about 9 to 14 seconds. Everything moves 60% faster until they pass: objects, bounces, Boo and the ground. Jumps still cover the same distance, so nothing becomes impossible, just quicker. Settings are in `CONFIG.storm`.
-- Snow lasts about 8 to 12 seconds and makes the ground slick: each jump off the ground has a 39% chance of a slip and fall instead. Boo is down for 0.6 seconds, and an object that reaches her costs a heart as usual. Settings are in `CONFIG.snow`.
+- Snow lasts about 4 to 6 seconds, melts in one, and makes the ground slick: each jump off the ground has a 39% chance of a slip and fall instead. Boo is down for 0.6 seconds, and an object that reaches her costs a heart as usual. Settings are in `CONFIG.snow`.
+- Power-ups race in at Boo's height, much faster than anything else. Standing still catches one, and jumping misses it. A felt heart adds a heart. A pinwheel makes Boo unstoppable for 7 seconds, and whatever she touches is knocked out. A bubble blocks one bump. A gold button makes jumps count twice for 10 seconds. The game holds still during the celebration. Settings are in `CONFIG.gift`.
+- Every 25 jumps also earns a heart. Boo can have up to five.
 - The home menu is always one press away. A game in progress waits there until you pick "Keep playing" or "New game".
 - Every 10 jumps the rainbows light up.
 

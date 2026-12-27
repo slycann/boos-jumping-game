@@ -109,6 +109,33 @@ class Sfx {
     this.noise(0.25, 0.35, 420);
   }
 
+  /** Something fast is coming. */
+  zoom(): void {
+    this.tone(300, 0.55, 'sine', 0.14, 0, 1500);
+    this.noise(0.5, 0.12, 3200);
+  }
+
+  /** A short fanfare for a power-up. */
+  power(): void {
+    [0, 5, 9, 12, 17, 21, 24].forEach((s, i) => this.tone(440 * Math.pow(2, s / 12), 0.22, 'triangle', 0.24, i * 0.07));
+    [12, 17, 21, 29].forEach((s) => this.tone(440 * Math.pow(2, s / 12), 0.7, 'sine', 0.09, 0.52));
+    this.noise(0.5, 0.12, 5000);
+  }
+
+  heart(): void {
+    [0, 7, 12].forEach((s, i) => this.tone(587.33 * Math.pow(2, s / 12), 0.24, 'sine', 0.26, i * 0.1));
+  }
+
+  /** Twinkles while the rainbow power lasts. */
+  twinkle(i: number): void {
+    this.tone(880 * Math.pow(2, [0, 7, 4, 12, 9, 16, 7, 14][i % 8] / 12), 0.12, 'sine', 0.07);
+  }
+
+  pop(): void {
+    this.tone(500, 0.1, 'sine', 0.3, 0, 1400);
+    this.noise(0.08, 0.35, 4000);
+  }
+
   slide(): void {
     this.tone(900, 0.32, 'sine', 0.2, 0, 240);
     this.noise(0.5, 0.22, 2200);

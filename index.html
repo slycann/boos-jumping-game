@@ -19,10 +19,16 @@
     <div id="hud" hidden>
       <div class="count"><div id="score">0</div><span>jumped</span></div>
       <div id="lives" role="img"></div>
+      <div class="powers">
+        <div id="rainbowTag" class="timer" hidden>Rainbow power</div>
+        <div id="doubleTag" class="timer" hidden>Jumps count twice</div>
+        <div id="bubbleTag" class="timer" hidden>Bubble shield</div>
+      </div>
       <div id="stormTag" class="tag">Storm! 60% faster</div>
       <div id="snowTag" class="tag">Snow! Slippery ground</div>
     </div>
     <div id="cheer" aria-live="polite"></div>
+    <div id="party" aria-live="polite"><strong id="partyName"></strong><span id="partySays"></span></div>
 
     <div id="corner">
       <button id="muteBtn" type="button"></button>
@@ -48,14 +54,18 @@
     <div id="help" class="panel" hidden>
       <h2>How to play</h2>
       <ul class="card">
-        <li><span class="keys">Press <kbd>Space</kbd> to jump over things that roll by.</span><span class="touch">Tap to jump over things that roll by.</span></li>
-        <li><span class="keys">Press <kbd>Space</kbd> again in the air to jump even higher.</span><span class="touch">Tap again in the air to jump even higher.</span></li>
+        <li><span class="keys">Press <kbd>Space</kbd> to jump, twice to double jump, and three times to slide and knock things out.</span><span class="touch">Tap to jump, twice to double jump, and three times to slide and knock things out.</span></li>
         <li>High bouncers and rows of five need a double jump.</li>
-        <li><span class="keys">Press <kbd>Space</kbd> a third time to slide and knock things out.</span><span class="touch">Tap a third time to slide and knock things out.</span></li>
-        <li>Wiggling dirt means a plant is about to shoot up. Get ready to jump.</li>
-        <li>Storms blow in by surprise. Everything goes 60% faster until they pass.</li>
-        <li>Snow makes the ground slick. Boo might slip and fall instead of jumping.</li>
-        <li>You have three hearts. Each bump costs one.</li>
+        <li>Wiggling dirt means a plant is about to shoot up.</li>
+        <li>Storms make everything 60% faster. Snow can make Boo slip.</li>
+        <li>Power-ups zoom in fast. Don’t jump! Stand still to catch them.</li>
+        <li class="legend">
+          <span><canvas data-power="heart"></canvas>One more heart</span>
+          <span><canvas data-power="rainbow"></canvas>Nothing hurts</span>
+          <span><canvas data-power="bubble"></canvas>Blocks one bump</span>
+          <span><canvas data-power="double"></canvas>Jumps count twice</span>
+        </li>
+        <li>Every 25 jumps earns a heart too, up to five.</li>
         <li class="keys"><kbd>P</kbd> pauses, <kbd>H</kbd> goes home, <kbd>M</kbd> turns sound on or off.</li>
       </ul>
       <button id="helpBackBtn" class="go" type="button">Got it</button>

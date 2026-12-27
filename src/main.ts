@@ -1,9 +1,10 @@
 import './styles.css';
+import { drawAura, drawGift, drawParty, drawShield, drawStreaks, PARTY_LASTS } from './art/gifts';
 import { drawFront, drawMeadow, drawRain, drawSnow, paintMeadow, type View } from './art/meadow';
 import { drawDirt, drawRoller, restHeight } from './art/rollers';
 import { drawBoo, type Mood } from './art/boo';
 import { sfx } from './audio/sfx';
-import { CONFIG, KINDS } from './config';
+import { CONFIG, KINDS, type Power } from './config';
 import { grown, hopHeight, needsDouble, Run, type Roller, type RunEvent } from './game/run';
 import { save } from './save';
 
@@ -48,6 +49,18 @@ let bolt = { at: 0.5, seed: 1, struck: -9 };
 let nextBolt = 0;
 let left = 0;
 let sparks: Spark[] = [];
+/** The power-up being celebrated. The game holds still until it is over. */
+let party: { power: Power; start: number } | null = null;
+let twinkles = 0;
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const POWERS: Record<Power, { name: string; says: string }> = {
+  heart: { name: 'Extra heart!', says: 'One more heart for Boo' },
+  rainbow: { name: 'Rainbow power!', says: 'Nothing can stop you' },
+  bubble: { name: 'Bubble shield!', says: 'It blocks one bump' },
+  double: { name: 'Double jumps!', says: 'Every jump counts twice' },
+};
+const partying = () => party !== null && clock - party.start < PARTY_LASTS;
 let firstPaint = true;
 let repaint = 0;
 
@@ -83,8 +96,14 @@ function burst(x: number, y: number, n: number, power: number): void {
 
 function showHud(): void {
   $('score').textContent = String(run.score);
-  $('lives').innerHTML = Array.from({ length: CONFIG.lives }, (_, i) => `<span class="${i < run.lives ? '' : 'lost'}">♥</span>`).join('');
+  $('lives').innerHTML = Array.from({ length: Math.max(CONFIG.lives, run.lives) }, (_, i) => `<span class="${i < run.lives ? '' : 'lost'}">♥</span>`).join('');
   $('lives').setAttribute('aria-label', `${run.lives} hearts left`);
+}
+
+function popHearts(): void {
+  $('lives').classList.remove('pop');
+  void $('lives').offsetWidth;
+  $('lives').classList.add('pop');
 }
 
 function setPhase(next: Phase): void {
@@ -93,6 +112,7 @@ function setPhase(next: Phase): void {
   for (const p of ['menu', 'help', 'paused', 'over']) $(p).hidden = p !== next;
   $('hud').hidden = atHome();
   if (next !== 'playing') sfx.rain(0);
+  if (next !== 'playing') $('party').classList.remove('show');
   if (next === 'over' || atHome()) document.body.classList.remove('stormy', 'snowy');
 }
 
@@ -142,6 +162,8 @@ function start(): void {
   left = 0;
   landedAt = bumpedAt = doubledAt = -9;
   storm = snow = 0;
+  party = null;
+  $('party').classList.remove('show');
   showHud();
   setPhase('playing');
 }
@@ -162,7 +184,29 @@ function finish(): void {
 
 function handle(e: RunEvent): void {
   const x = booX();
-  if (e.type === 'jump') {
+  if (e.type === 'power') {
+    party = { power: e.power, start: clock };
+    sfx.power();
+    showHud();
+    if (e.power === 'heart') popHearts();
+    $('cheer').classList.remove('show');
+    $('partyName').textContent = POWERS[e.power].name;
+    $('partySays').textContent = POWERS[e.power].says;
+    const el = $('party');
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+  } else if (e.type === 'heart') {
+    sfx.heart();
+    showHud();
+    popHearts();
+    announce(`${CONFIG.heartEvery} more jumps: extra heart!`);
+    burst(x, view.ground - 150, 30, 380);
+  } else if (e.type === 'pop') {
+    sfx.pop();
+    burst(x + 30, view.ground - run.y - 60, 26, 360);
+    announce('Pop! Saved!');
+  } else if (e.type === 'jump') {
     if (e.double) {
       doubledAt = clock;
       sfx.doubleJump();
@@ -183,7 +227,7 @@ function handle(e: RunEvent): void {
       sfx.cheer();
       glow = 1;
       burst(x, view.ground - 170, 46, 480);
-      announce(`${e.score} jumps!`);
+      announce(`${e.score - (e.score % CONFIG.cheerEvery)} jumps!`);
     } else {
       sfx.clear(e.score);
       if (e.roller.state === 'knocked') return;
@@ -230,7 +274,7 @@ function handle(e: RunEvent): void {
 function press(): void {
   sfx.unlock();
   if (phase === 'playing') {
-    if (clock >= holdUntil) run.jump();
+    if (clock >= holdUntil && !partying()) run.jump();
   } else if (phase === 'help') {
     setPhase('menu');
   } else if (phase === 'paused' || (phase === 'menu' && started)) {
@@ -283,6 +327,17 @@ $('newBtn').addEventListener('click', () => {
   sfx.unlock();
   start();
 });
+for (const el of document.querySelectorAll<HTMLCanvasElement>('canvas[data-power]')) {
+  el.width = el.height = 96;
+  const c = el.getContext('2d')!;
+  c.translate(48, 48);
+  if (el.dataset.power === 'bubble') {
+    c.fillStyle = '#9fd4f2';
+    c.arc(0, 0, 40, 0, Math.PI * 2);
+    c.fill();
+  }
+  drawGift(c, el.dataset.power as Power, 40, 0);
+}
 $('helpBtn').addEventListener('click', () => setPhase('help'));
 $('helpBackBtn').addEventListener('click', () => setPhase('menu'));
 $('pauseBtn').addEventListener('click', togglePause);
@@ -373,7 +428,20 @@ function draw(): void {
   const x = booX();
   if (!atHome()) drawRollers(x);
 
+  if (!atHome()) {
+    for (const g of run.gifts) {
+      const d = run.distance(g);
+      if (d > reach() + 200) continue;
+      ctx.save();
+      ctx.translate(x + d, view.ground - CONFIG.gift.height);
+      drawStreaks(ctx, CONFIG.gift.r, clock);
+      drawGift(ctx, g.power, CONFIG.gift.r, clock);
+      ctx.restore();
+    }
+  }
+
   const y = atHome() ? 0 : run.y;
+  const powered = !atHome() && !run.over;
   const shade = Math.max(0.35, 1 - y / 320);
   ctx.fillStyle = `rgba(24,48,18,${0.5 * shade})`;
   ctx.beginPath();
@@ -383,6 +451,12 @@ function draw(): void {
   let mood: Mood = 'happy';
   if (phase === 'over') mood = clock - overAt < 0.8 ? 'ouch' : 'rest';
   else if (!atHome() && (run.down || clock - bumpedAt < 0.6)) mood = 'ouch';
+  if (powered) {
+    ctx.save();
+    ctx.translate(x, view.ground - y - 58);
+    drawAura(ctx, clock, run.rainbowLeft, run.doubleLeft > 0);
+    ctx.restore();
+  }
   ctx.save();
   ctx.globalAlpha = flashing ? 0.4 : 1;
   ctx.translate(x, view.ground + 2 - y);
@@ -398,6 +472,13 @@ function draw(): void {
     flip: Math.min(1, ((clock - doubledAt) * run.pace) / 0.42),
   });
   ctx.restore();
+
+  if (powered) {
+    ctx.save();
+    ctx.translate(x, view.ground - y - 58);
+    drawShield(ctx, clock, run.rainbowLeft, run.bubble);
+    ctx.restore();
+  }
 
   drawFront(ctx, view, scroll, flakes);
   drawRain(ctx, view, clock, rain);
@@ -422,6 +503,7 @@ function draw(): void {
     ctx.restore();
   }
   ctx.globalAlpha = 1;
+  if (party && phase === 'playing') drawParty(ctx, view, party.power, clock - party.start, calm);
 }
 
 const GRASS = ['#a9c95c', '#7fa544', '#5d8a36', '#e9e2b8'];
@@ -438,6 +520,28 @@ function fallen(): number {
   if (!run.down) return 0;
   const since = run.t - run.slippedAt;
   return Math.min(1, since / 0.13, (CONFIG.snow.down - since) / 0.16);
+}
+
+/** Keeps the power timers in the corner up to date, and warns about the first power-up. */
+function showPowers(): void {
+  const bar = (id: string, left: number, lasts: number) => {
+    $(id).hidden = left <= 0;
+    $(id).style.setProperty('--left', `${(left / lasts) * 100}%`);
+  };
+  bar('rainbowTag', run.rainbowLeft, CONFIG.rainbowLasts);
+  bar('doubleTag', run.doubleLeft, CONFIG.doubleLasts);
+  $('bubbleTag').hidden = !run.bubble;
+  if (run.rainbowLeft > 0 && Math.floor(clock * 7) !== twinkles) {
+    twinkles = Math.floor(clock * 7);
+    sfx.twinkle(twinkles);
+  }
+  for (const g of run.gifts) {
+    if (g.state === 'coming' && (g.arrive - run.t) / run.pace < 1.1 && !noticed.has(g.id)) {
+      noticed.add(g.id);
+      sfx.zoom();
+      announce('Stand still!');
+    }
+  }
 }
 
 function showWeather(): void {
@@ -484,15 +588,16 @@ function frame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   if (phase !== 'paused') {
-    const holding = phase === 'playing' && clock < holdUntil;
+    const holding = phase === 'playing' && (clock < holdUntil || partying());
     clock += dt;
     glow = Math.max(0, glow - dt / 4);
     if (phase === 'playing' && !holding) {
       hintAndBounce(dt * run.pace);
       showWeather();
+      showPowers();
       if (run.sliding && run.grounded) kickUpGrass(dt);
       left += dt;
-      while (left >= STEP && phase === 'playing') {
+      while (left >= STEP && phase === 'playing' && !partying()) {
         left -= STEP;
         for (const e of run.step(STEP)) handle(e);
       }

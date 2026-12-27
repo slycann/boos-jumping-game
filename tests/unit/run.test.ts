@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG, KINDS, type Kind } from '../../src/config';
+import { CONFIG, KINDS, type Kind, type Power } from '../../src/config';
 import { grown, needsDouble, Run, type RunEvent } from '../../src/game/run';
 
 const DT = 1 / 120;
@@ -20,8 +20,9 @@ const FLIGHT_MIDDLE = 0.567;
 
 /** Plays by aiming the top of a jump (or double jump) at each object or pair, off by `error` seconds. */
 function play(run: Run, until: number, error = () => 0): RunEvent[] {
-  // Slipping is luck. These games check timing, so they leave it out.
+  // Slipping is luck and power-ups help. These games check timing, so they leave both out.
   run.slipChance = 0;
+  run.giftsOn = false;
   const all: RunEvent[] = [];
   const aimed = new Set<number>();
   let presses: number[] = [];
@@ -213,6 +214,7 @@ describe('plants', () => {
     const run = new Run(seeded(12));
     const seen: number[] = [];
     const cleared = play(run, 100).filter((e) => {
+      expect(e.type).not.toBe('bump');
       if (e.type === 'sprout') {
         seen.push((e.roller.arrive - e.roller.poppedAt!) / CONFIG.sprout.pop);
         expect(grown(e.roller, e.roller.poppedAt!)).toBe(0);
@@ -223,7 +225,99 @@ describe('plants', () => {
     // Normally the same warning, and proportionally more game time in a storm.
     expect(Math.min(...seen)).toBeGreaterThan(0.97);
     expect(Math.max(...seen)).toBeLessThan(1.62);
+  });
+});
+
+describe('power-ups', () => {
+  /** A quiet field with one power-up on its way, and one ball behind it. */
+  const field = (power: Power, balls = 1) => {
+    const run = new Run(seeded(1));
+    run.step(DT);
+    Object.assign(run, { weatherIn: 1e9, nextArrival: 1e9 });
+    run.gifts = [{ id: 500, power, v: CONFIG.gift.speed, arrive: 1, state: 'coming' }];
+    run.rollers = Array.from({ length: balls }, (_, i) => ({
+      id: 900 + i, kind: 'ball' as Kind, r: KINDS.ball.r, v: 430, arrive: 2.2 + i * 1.3, look: 0, hop: 0, row: 1, poppedAt: null, state: 'coming' as const, ghosted: false, hitAt: 0,
+    }));
+    return run;
+  };
+  const until = (run: Run, t: number) => {
+    const events: RunEvent[] = [];
+    while (run.t < t) events.push(...run.step(DT));
+    return events;
+  };
+
+  it('are caught by standing still and missed by jumping', () => {
+    expect(until(field('heart', 0), 1.5)).toContainEqual({ type: 'power', power: 'heart' });
+    const run = field('heart', 0);
+    until(run, 1 - UP);
+    run.jump();
+    expect(until(run, 1.5).some((e) => e.type === 'power')).toBe(false);
     expect(run.lives).toBe(CONFIG.lives);
+  });
+
+  it('come much faster than any object', () => {
+    const fastest = CONFIG.maxSpeed * Math.max(...Object.values(KINDS).map((k) => k.speed));
+    expect(CONFIG.gift.speed).toBeGreaterThan(fastest * 1.5);
+  });
+
+  it('heart adds one, up to the most allowed', () => {
+    const run = field('heart', 0);
+    until(run, 1.5);
+    expect(run.lives).toBe(CONFIG.lives + 1);
+    const full = field('heart', 0);
+    full.lives = CONFIG.maxLives;
+    until(full, 1.5);
+    expect(full.lives).toBe(CONFIG.maxLives);
+  });
+
+  it('rainbow knocks everything out, then wears off', () => {
+    const run = field('rainbow', 7);
+    const events = until(run, 13);
+    expect(events.filter((e) => e.type === 'knock').length).toBeGreaterThanOrEqual(4);
+    const types = events.map((e) => e.type);
+    expect(types.indexOf('bump')).toBeGreaterThan(types.lastIndexOf('knock'));
+  });
+
+  it('bubble blocks exactly one bump', () => {
+    const run = field('bubble', 2);
+    const events = until(run, 4.5).map((e) => e.type);
+    expect(events.filter((e) => e === 'pop' || e === 'bump')).toEqual(['pop', 'bump']);
+    expect(run.lives).toBe(CONFIG.lives - 1);
+  });
+
+  it('double makes each jump count twice', () => {
+    const run = field('double', 1);
+    until(run, 2.2 - UP);
+    run.jump();
+    until(run, 3);
+    expect(run.score).toBe(2);
+  });
+
+  it('turn up regularly, never close to an object that has to be jumped', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const run = new Run(seeded(seed * 31));
+      const gifts = new Map<number, number>();
+      const objects = new Map<number, number>();
+      run.safeUntil = Infinity;
+      for (let i = 0; i < 120 * 90; i++) {
+        run.score = 40;
+        run.step(DT);
+        for (const g of run.gifts) gifts.set(g.id, g.arrive);
+        for (const o of run.rollers) objects.set(o.id, o.arrive);
+      }
+      expect(gifts.size).toBeGreaterThan(3);
+      for (const g of gifts.values()) for (const o of objects.values()) expect(Math.abs(g - o)).toBeGreaterThan(1);
+    }
+  });
+
+  it('every 25 jumps earns a heart, even when counting by two', () => {
+    const run = field('double', 1);
+    run.score = 24;
+    until(run, 2.2 - UP);
+    run.jump();
+    expect(until(run, 3)).toContainEqual({ type: 'heart' });
+    expect(run.score).toBe(26);
+    expect(run.lives).toBe(CONFIG.lives + 1);
   });
 });
 
@@ -336,8 +430,8 @@ describe('a game', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const wobble = seeded(seed + 500);
       const run = new Run(seeded(seed), reach);
-      play(run, 150, () => (wobble() - 0.5) * 0.1);
-      expect(run.lives, `seed ${seed}`).toBe(CONFIG.lives);
+      const events = play(run, 150, () => (wobble() - 0.5) * 0.1);
+      expect(events.filter((e) => e.type === 'bump'), `seed ${seed}`).toHaveLength(0);
       expect(run.score).toBeGreaterThanOrEqual(150);
     }
   });
@@ -353,6 +447,7 @@ describe('a game', () => {
 
   it('gives no points for objects passed through while flashing', () => {
     const run = new Run(seeded(5));
+    run.giftsOn = false;
     run.safeUntil = Infinity;
     for (let i = 0; i < 120 * 12; i++) run.step(DT);
     expect(run.score).toBe(0);
